@@ -1,0 +1,23 @@
+# Build artifacts
+dist/
+build/
+
+# Node modules
+node_modules/
+
+# Coverage directory
+coverage/
+
+# Logs
+*.log
+
+# Environment variables
+.env
+.env.*
+
+# Chrome extension specific
+*.crx
+*.pem
+
+# Misc
+.DS_Store
