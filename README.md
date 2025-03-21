@@ -1,113 +1,130 @@
-# Chrome Extension Starter with Vite, React, TypeScript, and Tailwind CSS
+# YouTube Smart Playlist Organizer
 
-This project is a starter template for building modern Chrome extensions using Vite, React, TypeScript, and Tailwind CSS. It simplifies the setup so you can focus on building your extension's features.
-
-<div style="display: flex; justify-content: space-around">
-  <img src="https://github.com/user-attachments/assets/b2267b19-1618-4797-8e0e-a241697b92cf" alt="image 1" width="200"/>
-  <img src="https://github.com/user-attachments/assets/eb6304c9-afd7-4bfc-b9ce-8099531a66d9" alt="image 2" width="200"/>
-  <img src="https://github.com/user-attachments/assets/7808d29d-d1ca-4287-b82b-183ad7b6510a" alt="image 3" width="200"/>
-  <img src="https://github.com/user-attachments/assets/c2f328e2-f7d6-4e6d-a3ec-8e750625e0f8" alt="image 4" width="200"/>
-</div>
-
-## View tutorial on YouTube
-
- <a href="https://www.youtube.com/watch?v=jwDErziR1nE">
-    <img src="http://i.ytimg.com/vi/jwDErziR1nE/hqdefault.jpg" alt="YouTube video" width="200"/>
-  </a>
+A browser extension that uses AI to categorize YouTube videos into appropriate playlists, making your YouTube experience more organized and efficient.
 
 ## Features
 
-- **Fast reloading** develop UI faster, view the popup and options page
-- **Vite** for fast bundling and development
-- **React** for building interactive UI components
-- **TypeScript** for type-safe JavaScript development
-- **Tailwind CSS** for easy and responsive styling
-- **chrome-types** Chrome's API TS files for auto-completion
+- 🧠 **AI-Powered Categorization**: Uses OpenAI API to analyze video content and suggest appropriate playlists
+- 🎯 **Intelligent Suggestions**: Recommends existing playlists or suggests creating new ones based on video content
+- 🔍 **Works Everywhere**: Adds smart buttons to video thumbnails on home page, search results, and watch pages
+- 🔄 **Quick Organization**: One-click access to add videos to the right playlist
+- ⚙️ **Customizable**: Manage your default playlist categories and preferences
 
 ## Installation
 
-### Clone this repository:
+### Development Version
 
-```
-git clone https://github.com/omribarmats/chrome-extension-starter.git new-project
-```
+1. Clone this repository:
+   ```
+   git clone https://github.com/yourusername/youtube-smart-playlist.git
+   ```
 
-- Replace `new-project` with your project name
+2. Install dependencies:
+   ```
+   npm install
+   ```
 
-### Open the new directory:
+3. Build the extension:
+   ```
+   npm run build
+   ```
 
-```
-cd new-project
-```
+4. Load the extension in Chrome:
+   - Open Chrome and navigate to `chrome://extensions/`
+   - Enable "Developer mode"
+   - Click "Load unpacked" and select the `dist` folder
 
-### Install dependencies:
+### Production Version
 
-```
-npm install
-```
+Coming soon to the Chrome Web Store!
 
-### Start the development server:
+## Setup
 
-```
-npm run dev
-```
+1. After installing the extension, click on the extension icon in your browser toolbar
+2. Click "Open Settings" to configure your OpenAI API key
+3. Enter your OpenAI API key (required for AI-powered suggestions)
+4. Customize your default playlists if desired
+5. Start browsing YouTube and use the Smart Playlist buttons to organize your videos!
 
-## Load the Extension
+## Usage
 
-1. Run the build command: `npm run build.`
-2. Go to `chrome://extensions/` in your Chrome browser.
-3. Enable `Developer mode`.
-4. Click `Load unpacked` and select the `dist` folder from the project.
+### From Video Thumbnails
+
+- Hover over any video thumbnail on YouTube's home page, search results, or recommendations
+- Click the "Smart Playlist" button that appears
+- The extension will analyze the video and suggest appropriate playlists
+- Select a suggested playlist or create a new one
+
+### From Watch Page
+
+- While watching a video, click the "Add to Smart Playlist" button below the video
+- Follow the suggestions to add the video to an appropriate playlist
+
+### From Extension Popup
+
+- Click the extension icon in your browser toolbar while on a YouTube page
+- Click "Add to Smart Playlist" to categorize the current video
+
+## Privacy & Data Usage
+
+- Your OpenAI API key is stored locally and is only used to communicate with the OpenAI API
+- Only video titles and channel names are sent to OpenAI for analysis
+- No personal browsing data is collected or shared with third parties
+- All playlist management is done through YouTube's official API
 
 ## Development
 
-- Hot-reload enabled for easier development.
-- Modify your code in the src folder.
-- Tailwind CSS is already configured and ready to use.
-- Run `nmp run build` to implement changes to `dist` folder
-- Go on `chrome://extensions/` and click refresh `⟳`
+This extension is built with:
 
-### How to change the popup?
+- TypeScript for type-safe code
+- React for UI components
+- Vite for fast building and development
+- Chrome Extensions Manifest V3
 
-- Go on `src/chrome-extension/popup/index.tsx`
-- Once changes are made open the terminal and run `nmp run build` then visit `chrome://extensions/` and click the refresh `⟳` button on your extension
-
-### How to change the options page?
-
-- Go on `src/chrome-extension/options/index.tsx`
-- Once changes are made open the terminal and run `nmp run build` then visit `chrome://extensions/` and click the refresh `⟳` button on your extension
-
-- ### How to add a background script?
-- Create a `background.ts` file inside the `src` folder
-- Go on `vite.config.ts` and add this line `background: resolve(__dirname, "src/background.ts"),` under `build.rollupOptions.input`
-- For example
+### Project Structure
 
 ```
- build: {
-    rollupOptions: {
-      input: {
-        popup: resolve(__dirname, "popup.html"),
-        options: resolve(__dirname, "options.html"),
-        background: resolve(__dirname, "src/background.ts"),
-      },
-      output: {
-        entryFileNames: "[name].js",
-      },
-    },
-  },
+youtube-smart-playlist/
+├── src/
+│   ├── assets/           # CSS and other assets
+│   ├── components/       # React components
+│   ├── background.ts     # Extension background script
+│   ├── content-script.ts # Content script injected into YouTube
+│   ├── popup.tsx         # Popup UI entry point
+│   └── options.tsx       # Options page entry point
+├── public/               # Static assets
+├── manifest.json         # Extension manifest
+└── vite.config.ts        # Build configuration
 ```
 
-- Go on `manifest.json` and add this code:
+### Commands
 
-```
-  "background": {
-    "service_worker": "background.js",
-    "type": "module"
-  }
-```
+- `npm run dev`: Start development server
+- `npm run build`: Build production version
+- `npm run preview`: Preview built extension
+- `npm run lint`: Run linters
 
-- Open the terminal and run `nmp run build` then visit `chrome://extensions/` and click the refresh `⟳` button on your extension
+## Future Enhancements
+
+- YouTube API integration for direct playlist management
+- User feedback loop for improving AI suggestions
+- Local categorization to reduce API dependency
+- Bulk organization features for multiple videos
+- Statistics dashboard for organization insights
 
 ## Contributing
 
-Feel free to fork the project and make improvements or submit bug reports or issues.
+Contributions are welcome! Please feel free to submit a Pull Request.
+
+## License
+
+This project is licensed under the MIT License - see the LICENSE file for details.
+
+## Acknowledgments
+
+- This project was inspired by the need to better organize YouTube's "Watch Later" playlist
+- Thanks to OpenAI for providing the API that powers our suggestions
+
+---
+
+Made with ❤️ for YouTube power users

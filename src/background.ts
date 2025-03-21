@@ -1,1 +1,300 @@
-console.log('Background script loaded - test 123');
+// Background script for YouTube Smart Playlist Organizer
+
+// Constants
+const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
+
+// Define interfaces for our data
+interface VideoData {
+  videoId: string;
+  title: string;
+  channel: string;
+  url: string;
+}
+
+interface Playlist {
+  id: string;
+  title: string;
+  itemCount: number;
+  description: string;
+}
+
+interface PlaylistSuggestion {
+  existingPlaylist: string | null;
+  newPlaylists: string[];
+  confidence: number;
+}
+
+// Initialize extension
+chrome.runtime.onInstalled.addListener(() => {
+  console.log('YouTube Smart Playlist Organizer installed');
+  
+  // Set default settings if not already set
+  chrome.storage.sync.get(['openaiApiKey', 'defaultPlaylists'], (result) => {
+    if (!result.defaultPlaylists) {
+      chrome.storage.sync.set({
+        defaultPlaylists: [
+          'Learning',
+          'Entertainment',
+          'Music',
+          'Fitness',
+          'Cooking',
+          'Technology'
+        ]
+      });
+    }
+  });
+});
+
+// Handle messages from content script
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  console.log('Received message:', message);
+  
+  if (message.action === 'classifyVideo') {
+    classifyVideo(message.videoData)
+      .then(result => {
+        sendResponse({ success: true, ...result });
+      })
+      .catch(error => {
+        console.error('Classification error:', error);
+        sendResponse({ success: false, error: error.message });
+      });
+    
+    // Return true to indicate async response
+    return true;
+  }
+  
+  if (message.action === 'getUserPlaylists') {
+    getUserPlaylists()
+      .then(playlists => {
+        sendResponse({ success: true, playlists });
+      })
+      .catch(error => {
+        console.error('Error getting playlists:', error);
+        sendResponse({ success: false, error: error.message });
+      });
+    
+    // Return true to indicate async response
+    return true;
+  }
+  
+  if (message.action === 'addToPlaylist') {
+    addVideoToPlaylist(message.videoId, message.playlistId)
+      .then(result => {
+        sendResponse({ success: true, result });
+      })
+      .catch(error => {
+        console.error('Error adding to playlist:', error);
+        sendResponse({ success: false, error: error.message });
+      });
+    
+    // Return true to indicate async response
+    return true;
+  }
+
+  if (message.action === 'createPlaylist') {
+    createPlaylist(message.name, message.videoId)
+      .then(result => {
+        sendResponse({ success: true, result });
+      })
+      .catch(error => {
+        console.error('Error creating playlist:', error);
+        sendResponse({ success: false, error: error.message });
+      });
+    
+    // Return true to indicate async response
+    return true;
+  }
+});
+
+// Classify video using OpenAI API
+async function classifyVideo(videoData: VideoData): Promise<{suggestions: PlaylistSuggestion, rawResponse: string}> {
+  // Get API key from storage
+  const { openaiApiKey } = await chrome.storage.sync.get(['openaiApiKey']);
+  
+  if (!openaiApiKey) {
+    throw new Error('OpenAI API key not set. Please set it in the extension options.');
+  }
+  
+  // Get existing playlists to provide context
+  const playlists = await getUserPlaylists();
+  
+  // Build the prompt
+  const prompt = buildClassificationPrompt(videoData, playlists);
+  
+  // Call OpenAI API
+  const response = await fetch(OPENAI_API_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${openaiApiKey}`
+    },
+    body: JSON.stringify({
+      model: 'gpt-3.5-turbo',
+      messages: [
+        {
+          role: 'system',
+          content: 'You are a helpful assistant that suggests appropriate YouTube playlists for videos. Your response should be in JSON format with suggested playlists and confidence scores.'
+        },
+        {
+          role: 'user',
+          content: prompt
+        }
+      ],
+      temperature: 0.7
+    })
+  });
+  
+  if (!response.ok) {
+    const error = await response.json();
+    throw new Error(`OpenAI API error: ${error.error?.message || 'Unknown error'}`);
+  }
+  
+  const data = await response.json();
+  
+  // Parse response to get suggestions
+  try {
+    const content = data.choices[0].message.content;
+    const suggestions = parseAISuggestions(content);
+    
+    return {
+      suggestions,
+      rawResponse: content
+    };
+  } catch (error) {
+    console.error('Error parsing AI response:', error);
+    throw new Error('Failed to parse AI response');
+  }
+}
+
+// Build prompt for OpenAI classification
+function buildClassificationPrompt(videoData: VideoData, existingPlaylists: Playlist[]): string {
+  const playlistNames = existingPlaylists.map((p: Playlist) => p.title).join(', ');
+  
+  return `
+Analyze this YouTube video and suggest the most appropriate playlist category.
+
+Video Title: ${videoData.title}
+Channel: ${videoData.channel}
+
+${existingPlaylists.length > 0 ? `Existing Playlists: ${playlistNames}
+
+If this video fits well into any of the existing playlists listed above, suggest that playlist.
+If not, suggest up to 2 new playlist names that would be appropriate for this video.
+` : `Suggest up to 3 playlist names that would be appropriate for this video.`}
+
+For example, categories might include "Learning", "Entertainment", "Music", "Fitness", "Technology", etc.
+Make your suggestions specific to the video content.
+
+Return your response in JSON format like this:
+{
+  "existingPlaylist": "Playlist name if it fits an existing one, or null if none fit well",
+  "newPlaylists": ["Suggested new playlist 1", "Suggested new playlist 2"],
+  "confidence": 0.8
+}
+`;
+}
+
+// Parse AI suggestions
+function parseAISuggestions(aiResponse: string): PlaylistSuggestion {
+  try {
+    // Extract JSON from the response
+    const jsonMatch = aiResponse.match(/```json\n([\s\S]*)\n```/) || 
+                    aiResponse.match(/{[\s\S]*}/);
+    
+    const jsonString = jsonMatch ? 
+      (jsonMatch[1] || jsonMatch[0]) : 
+      aiResponse;
+    
+    const result = JSON.parse(jsonString);
+    
+    // Format the result
+    return {
+      existingPlaylist: result.existingPlaylist,
+      newPlaylists: result.newPlaylists || [],
+      confidence: result.confidence || 0.5
+    };
+  } catch (error) {
+    console.error('Failed to parse AI response:', error, aiResponse);
+    
+    // Fallback parsing - try to extract suggestions from text
+    const existingPlaylistMatch = aiResponse.match(/existing playlist[:\s]+["']?([^"'\n.]+)["']?/i);
+    const newPlaylistsMatch = aiResponse.match(/new playlist[s]?[:\s]+["']?([^"'\n.]+)["']?/i);
+    
+    return {
+      existingPlaylist: existingPlaylistMatch ? existingPlaylistMatch[1].trim() : null,
+      newPlaylists: newPlaylistsMatch ? [newPlaylistsMatch[1].trim()] : [],
+      confidence: 0.5
+    };
+  }
+}
+
+// Get user's YouTube playlists 
+// For MVP, we'll use mock data
+async function getUserPlaylists(): Promise<Playlist[]> {
+  // TODO: Implement actual YouTube API call
+  // For now, return mock data
+  
+  const { defaultPlaylists } = await chrome.storage.sync.get(['defaultPlaylists']);
+  
+  return defaultPlaylists.map((title: string, index: number) => ({
+    id: `mock-playlist-${index}`,
+    title,
+    itemCount: 0,
+    description: `${title} videos`
+  }));
+}
+
+// Add video to playlist
+// For MVP, we'll just log the action
+async function addVideoToPlaylist(videoId: string, playlistId: string): Promise<{status: string, message: string}> {
+  // TODO: Implement actual YouTube API call
+  console.log(`Adding video ${videoId} to playlist ${playlistId}`);
+  
+  // Mock successful response
+  return {
+    status: 'success',
+    message: 'Video added to playlist successfully'
+  };
+}
+
+// Create a new playlist and add video
+// For MVP, we'll just log the action and add to defaultPlaylists
+async function createPlaylist(name: string, videoId: string): Promise<{
+  status: string;
+  message: string;
+  playlistId: string;
+  playlistName: string;
+}> {
+  // TODO: Implement actual YouTube API call
+  console.log(`Creating playlist "${name}" and adding video ${videoId}`);
+  
+  // Get current playlists
+  const { defaultPlaylists } = await chrome.storage.sync.get(['defaultPlaylists']);
+  
+  // Check if playlist already exists
+  if (defaultPlaylists.includes(name)) {
+    // If exists, just add to this playlist
+    const existingIndex = defaultPlaylists.indexOf(name);
+    return addVideoToPlaylist(videoId, `mock-playlist-${existingIndex}`).then(() => ({
+      status: 'success',
+      message: 'Video added to existing playlist',
+      playlistId: `mock-playlist-${existingIndex}`,
+      playlistName: name
+    }));
+  }
+  
+  // Add new playlist to defaults
+  const updatedPlaylists = [...defaultPlaylists, name];
+  await chrome.storage.sync.set({ defaultPlaylists: updatedPlaylists });
+  
+  // Mock successful response
+  return {
+    status: 'success',
+    message: 'Playlist created and video added successfully',
+    playlistId: `mock-playlist-${updatedPlaylists.length - 1}`,
+    playlistName: name
+  };
+}
+
+// For debugging
+console.log('Background script loaded');

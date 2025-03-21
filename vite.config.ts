@@ -14,6 +14,7 @@ export default defineConfig({
         { src: 'src/chrome-extension/public/32.png', dest: './public' },
         { src: 'src/chrome-extension/public/48.png', dest: './public' },
         { src: 'src/chrome-extension/public/192.png', dest: './public' },
+        { src: 'src/assets/css/content.css', dest: '.' },
       ],
     }),
   ],
@@ -26,6 +27,7 @@ export default defineConfig({
         popup: resolve(__dirname, 'popup.html'),
         options: resolve(__dirname, 'options.html'),
         background: resolve(__dirname, 'src/background.ts'),
+        'content-script': resolve(__dirname, 'src/content-script.ts'),
       },
       output: {
         entryFileNames: '[name].js',
