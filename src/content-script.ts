@@ -1,6 +1,9 @@
 // Content script for YouTube Smart Playlist Organizer
 console.log('YouTube Smart Playlist Organizer loaded');
 
+// Development mode flag for debugging
+const DEV_MODE = true; // Set to false for production
+
 // Extend Window interface to include our observer
 declare global {
   interface Window {
@@ -393,18 +396,87 @@ function setupWatchPageButtonObserver(): void {
 
 // Extract metadata from a video element
 function extractVideoMetadata(videoElement: Element): VideoData {
-  // Extract basic metadata from thumbnail
+  // Debug information to help identify DOM structure
+  if (DEV_MODE) console.debug('Extracting metadata from element:', videoElement);
+  
+  // Extract basic metadata from thumbnail with expanded selectors for channel
   const titleElement = videoElement.querySelector('#video-title, .title, .style-scope.ytd-rich-grid-media');
-  const channelElement = videoElement.querySelector('.ytd-channel-name, #channel-name, #text.ytd-channel-name, .style-scope.ytd-rich-grid-media #channel-name');
+  const channelElement = videoElement.querySelector(
+    '.ytd-channel-name, #channel-name, #text.ytd-channel-name, .style-scope.ytd-rich-grid-media #channel-name, ' + 
+    'ytd-channel-name a, #byline-container, #metadata #channel-name, .ytd-video-meta-block #channel-name'
+  );
   
   const videoId = extractVideoId(videoElement);
+
+  // Get clean title text by filtering out unnecessary content
+  let title = 'Unknown Title';
+  if (titleElement && titleElement.textContent) {
+    // Clean the title - remove timestamps and "Now playing" text
+    let rawTitle = titleElement.textContent.trim();
+    
+    // Debug raw title
+    if (DEV_MODE) console.debug('Raw title:', rawTitle);
+    
+    // Remove timestamps (typically in format of MM:SS or H:MM:SS)
+    rawTitle = rawTitle.replace(/\d+:\d+(?::\d+)?\s*(?:Now playing)?\s*/g, '');
+    
+    // Remove empty lines and bullet points
+    rawTitle = rawTitle.replace(/\n+\s*•\s*/g, ' ');
+    rawTitle = rawTitle.replace(/\n+/g, ' ');
+    
+    // Remove view count and time information
+    rawTitle = rawTitle.replace(/\s*•\s*\d+K?\s*views\s*\d+\s*years?\s*ago\s*/g, '');
+    
+    // Final cleanup of multiple spaces
+    title = rawTitle.replace(/\s{2,}/g, ' ').trim();
+    
+    // Debug cleaned title
+    if (DEV_MODE) console.debug('Cleaned title:', title);
+  } else if (DEV_MODE) {
+    console.warn('Could not find title element', videoElement);
+  }
   
-  return {
+  // Get clean channel text
+  let channel = 'Unknown Channel';
+  
+  // Try different methods to get the channel name
+  if (channelElement && channelElement.textContent) {
+    channel = channelElement.textContent.trim();
+    if (DEV_MODE) console.debug('Found channel from primary selector:', channel);
+  } else {
+    // Secondary attempt with a broader search for channel name
+    const metadataSection = videoElement.querySelector('#metadata, .metadata, .ytd-video-meta-block');
+    if (metadataSection) {
+      // Try to find text that might be a channel
+      const possibleChannelElements = metadataSection.querySelectorAll('span, yt-formatted-string, a');
+      for (const element of possibleChannelElements) {
+        const text = element.textContent?.trim();
+        // Skip empty text, timestamps and view counts
+        if (text && !/^\d+:/.test(text) && !/views|ago/.test(text)) {
+          channel = text;
+          if (DEV_MODE) console.debug('Found channel from secondary search:', channel, element);
+          break;
+        }
+      }
+    } else if (DEV_MODE) {
+      console.warn('Could not find metadata section for channel extraction', videoElement);
+    }
+  }
+  
+  // Remove any bullet points or other separators from channel name
+  channel = channel.replace(/^•\s*|\s*•$/g, '').trim();
+  
+  const result = {
     videoId,
-    title: titleElement && titleElement.textContent ? titleElement.textContent.trim() : 'Unknown Title',
-    channel: channelElement && channelElement.textContent ? channelElement.textContent.trim() : 'Unknown Channel',
+    title,
+    channel,
     url: `https://www.youtube.com/watch?v=${videoId}`,
   };
+  
+  // Log the final result for debugging
+  if (DEV_MODE) console.debug('Final metadata extraction:', result);
+  
+  return result;
 }
 
 // Extract metadata from watch page
@@ -413,7 +485,7 @@ function extractWatchPageMetadata(): VideoData {
   
   // More specific selectors for watch page
   const titleElement = document.querySelector('h1.title, h1.ytd-watch-metadata, h1.style-scope.ytd-watch-metadata');
-  const channelElement = document.querySelector('#owner-name a, #owner #text, .ytd-channel-name a');
+  const channelElement = document.querySelector('#owner-name a, #owner #text, .ytd-channel-name a, #channel-name a');
   
   // Try to get title from document title first (more reliable)
   let title = '';
@@ -435,8 +507,34 @@ function extractWatchPageMetadata(): VideoData {
     }
   }
   
-  const channel = channelElement && channelElement.textContent ? channelElement.textContent.trim() : 
-                'Unknown Channel';
+  // Clean up title if it has any common issues
+  title = title.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  
+  // Try to get channel - hierarchy of methods
+  let channel = 'Unknown Channel';
+  
+  if (channelElement && channelElement.textContent) {
+    channel = channelElement.textContent.trim();
+  }
+  
+  // If channel still not found, try other selectors
+  if (channel === 'Unknown Channel') {
+    const altChannelElements = [
+      document.querySelector('#meta-contents #channel-name, #meta #channel-name, #meta .ytd-channel-name'),
+      document.querySelector('.ytd-video-owner-renderer #text'),
+      document.querySelector('#upload-info .ytd-channel-name')
+    ];
+    
+    for (const element of altChannelElements) {
+      if (element && element.textContent) {
+        channel = element.textContent.trim();
+        if (channel) break;
+      }
+    }
+  }
+  
+  // Remove any bullet points or other separators from channel name
+  channel = channel.replace(/^•\s*|\s*•$/g, '').trim();
   
   console.log('Extracted watch page metadata:', { title, channel, videoId });
   
@@ -450,22 +548,61 @@ function extractWatchPageMetadata(): VideoData {
 
 // Extract video ID from various sources
 function extractVideoId(videoElement: Element): string {
+  // Try to get from data attributes first (most reliable)
+  const videoId = videoElement.getAttribute('data-video-id') || 
+                 videoElement.getAttribute('video-id') || 
+                 videoElement.getAttribute('data-ytid');
+                 
+  if (videoId) return videoId;
+  
   // Try to get from thumbnail
-  const thumbnailElement = videoElement.querySelector('img');
-  if (thumbnailElement && thumbnailElement.src) {
-    const match = thumbnailElement.src.match(/\/vi\/([^/]+)\//) || 
-                 thumbnailElement.src.match(/i\.ytimg\.com\/vi\/([^/]+)\//);
+  const thumbnailElement = videoElement.querySelector('img[src*="vi/"], img[src*="hqdefault"], img[src*="mqdefault"], img[src*="sddefault"]');
+  if (thumbnailElement && thumbnailElement.getAttribute('src')) {
+    const src = thumbnailElement.getAttribute('src') || '';
+    const match = src.match(/\/vi\/([^/]+)\//) || 
+                 src.match(/i\.ytimg\.com\/vi\/([^/]+)\//) ||
+                 src.match(/\/([a-zA-Z0-9_-]{11})\/[a-z]+default\.jpg/);
     if (match && match[1]) return match[1];
   }
   
-  // Try to get from links
-  const linkElement = videoElement.querySelector('a');
-  if (linkElement && linkElement.href) {
-    const match = linkElement.href.match(/[?&]v=([^&]+)/);
-    if (match && match[1]) return match[1];
+  // Try to get from links (href attribute)
+  const linkElements = videoElement.querySelectorAll('a[href*="watch?v="], a[href*="youtu.be/"]');
+  for (const linkElement of linkElements) {
+    const href = linkElement.getAttribute('href') || '';
+    // Match YouTube watch URLs
+    const matchWatch = href.match(/[?&]v=([^&]+)/);
+    if (matchWatch && matchWatch[1]) return matchWatch[1];
+    
+    // Match YouTube short URLs
+    const matchShort = href.match(/youtu\.be\/([^?&]+)/);
+    if (matchShort && matchShort[1]) return matchShort[1];
   }
+  
+  // Try to get from any nested elements with video ID
+  const nestedElements = videoElement.querySelectorAll('[href*="watch?v="], [data-video-id], [video-id], [data-ytid]');
+  for (const element of nestedElements) {
+    // Try attributes first
+    const dataId = element.getAttribute('data-video-id') || 
+                  element.getAttribute('video-id') || 
+                  element.getAttribute('data-ytid');
+    if (dataId) return dataId;
+    
+    // Try href
+    const href = element.getAttribute('href') || '';
+    const matchUrl = href.match(/[?&]v=([^&]+)/) || href.match(/youtu\.be\/([^?&]+)/);
+    if (matchUrl && matchUrl[1]) return matchUrl[1];
+  }
+  
+  // If we still don't have an ID, try to extract from any URL-like string in the element
+  const innerHTML = videoElement.innerHTML;
+  const urlMatch = innerHTML.match(/[?&]v=([a-zA-Z0-9_-]{11})/) || 
+                  innerHTML.match(/youtu\.be\/([a-zA-Z0-9_-]{11})/) ||
+                  innerHTML.match(/vi\/([a-zA-Z0-9_-]{11})\//);
+  
+  if (urlMatch && urlMatch[1]) return urlMatch[1];
   
   // Fallback - return empty string
+  console.warn('Could not extract video ID', videoElement);
   return '';
 }
 
