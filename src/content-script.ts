@@ -1,11 +1,22 @@
 // Content script for YouTube Smart Playlist Organizer
 console.log('YouTube Smart Playlist Organizer loaded');
 
+// Extend Window interface to include our observer
+declare global {
+  interface Window {
+    ytSmartPlaylistObserver?: MutationObserver;
+  }
+}
+
 // Configuration
 const config = {
   selectors: {
     videoThumbnails: '#contents ytd-rich-item-renderer, #contents ytd-grid-video-renderer, #contents ytd-compact-video-renderer',
     watchPageVideo: 'ytd-watch-flexy',
+    watchPageInfoSection: '#above-the-fold, #top-row, ytd-watch-metadata',
+    primaryControlsSection: '#primary-button-container, .ytd-watch-metadata',
+    subscribeButtonContainer: '#subscribe-button, ytd-subscribe-button-renderer',
+    videoInfoControls: '.ytd-video-primary-info-renderer',
   },
 };
 
@@ -41,31 +52,76 @@ function initialize(): void {
   if (!document.location.hostname.includes('youtube.com')) {
     return;
   }
+
+  // Create container for React modals
+  createReactContainer();
+  
+  // Add navigation listener to clean up when changing pages
+  setupNavigationListener();
   
   // Start observing for video elements
   setupMutationObserver();
   
-  // Process existing videos on the page
+  // Setup retry mechanism for consistent button display
+  setupProcessingRetry();
+  
+  // Process existing videos on the page - initial pass
   processExistingVideos();
-
-  // Create container for React modals
-  createReactContainer();
+  
+  // Additional processing attempts with increasing delays
+  // This ensures we catch elements that load dynamically
+  const retryTimes = [500, 1000, 2000, 3500, 5000];
+  retryTimes.forEach(delay => {
+    setTimeout(processExistingVideos, delay);
+  });
 }
 
 // Setup mutation observer to detect new videos loaded dynamically
 function setupMutationObserver(): void {
   if (observerActive) return;
   
-  const observer = new MutationObserver(throttle(handleDOMChanges, 500));
-  
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-  });
+  // Use a more targeted approach - only observe the main content area
+  const mainContent = document.querySelector('#content, #page-manager');
+  if (!mainContent) {
+    // Fallback to body if we can't find a more specific element
+    console.log('Could not find main content element, using body as fallback');
+    const observer = new MutationObserver(throttle(handleDOMChanges, 1000)); // Increased throttle time
+    
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+    
+    // Store the observer reference for potential disconnection later
+    window.ytSmartPlaylistObserver = observer;
+  } else {
+    console.log('Setting up targeted mutation observer');
+    const observer = new MutationObserver(throttle(handleDOMChanges, 1000)); // Increased throttle time
+    
+    observer.observe(mainContent, {
+      childList: true,
+      subtree: true,
+    });
+    
+    // Store the observer reference for potential disconnection later
+    window.ytSmartPlaylistObserver = observer;
+  }
   
   observerActive = true;
   console.log('Mutation observer started');
 }
+
+// Clean up resources when the page unloads
+function cleanup(): void {
+  if (window.ytSmartPlaylistObserver) {
+    console.log('Disconnecting mutation observer');
+    window.ytSmartPlaylistObserver.disconnect();
+    observerActive = false;
+  }
+}
+
+// Add event listener for page unload
+window.addEventListener('beforeunload', cleanup);
 
 // Create container for React components
 function createReactContainer(): void {
@@ -96,29 +152,47 @@ function processExistingVideos(): void {
 
 // Process videos on browse pages (home, search, channel, etc.)
 function processBrowsePage(): void {
-  const videoElements = document.querySelectorAll(config.selectors.videoThumbnails);
-  
-  videoElements.forEach((videoElement: Element) => {
-    // Skip if already processed
-    if ((videoElement as HTMLElement).dataset.smartPlaylistProcessed) return;
+  try {
+    // Limit the number of videos we process at once to avoid performance issues
+    const maxVideosToProcess = 20;
+    const videoElements = document.querySelectorAll(config.selectors.videoThumbnails);
+    let processedCount = 0;
     
-    try {
-      injectButtonToBrowseVideo(videoElement);
-      (videoElement as HTMLElement).dataset.smartPlaylistProcessed = 'true';
-    } catch (err) {
-      console.error('Error processing video element:', err);
+    for (let i = 0; i < videoElements.length && processedCount < maxVideosToProcess; i++) {
+      const videoElement = videoElements[i];
+      
+      // Skip if already processed
+      if ((videoElement as HTMLElement).dataset.smartPlaylistProcessed) continue;
+      
+      try {
+        injectButtonToBrowseVideo(videoElement);
+        (videoElement as HTMLElement).dataset.smartPlaylistProcessed = 'true';
+        processedCount++;
+      } catch (err) {
+        console.error('Error processing video element:', err);
+      }
     }
-  });
+    
+    // If we have more videos to process, we'll catch them on the next MutationObserver call
+    if (videoElements.length > maxVideosToProcess) {
+      console.log(`Processed ${processedCount} videos, ${videoElements.length - maxVideosToProcess} more will be processed in subsequent updates`);
+    }
+  } catch (err) {
+    console.error('Error in processBrowsePage:', err);
+  }
 }
 
 // Process video on watch page
 function processWatchPage(): void {
   const watchPage = document.querySelector(config.selectors.watchPageVideo);
   
-  if (!watchPage || (watchPage as HTMLElement).dataset.smartPlaylistProcessed) return;
+  if (!watchPage) return;
   
   try {
-    injectButtonToWatchPage(watchPage);
+    // Create and inject a fixed-position button for watch page
+    injectButtonToWatchPage();
+    
+    // Mark as processed
     (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
   } catch (err) {
     console.error('Error processing watch page:', err);
@@ -133,6 +207,9 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
   // Create button element
   const button = createSmartPlaylistButton();
   
+  // Add custom class for browse page
+  button.classList.add('ytp-smart-playlist-browse-button');
+  
   // Add click event handler
   button.addEventListener('click', (e) => {
     e.preventDefault();
@@ -140,18 +217,52 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
     handleSmartPlaylistButtonClick(videoData);
   });
   
-  // Find insertion point
+  // Find a good place to insert the button
+  const thumbnailWrapper = videoElement.querySelector('#thumbnail-container, #thumbnail');
+  
+  if (thumbnailWrapper) {
+    // Create a container for our button
+    const buttonContainer = document.createElement('div');
+    buttonContainer.className = 'ytp-smart-playlist-thumbnail-overlay';
+    buttonContainer.appendChild(button);
+    
+    // Force position: relative on thumbnail to ensure our container is positioned correctly
+    (thumbnailWrapper as HTMLElement).style.position = 'relative';
+    
+    // Add the button container to the thumbnail
+    thumbnailWrapper.appendChild(buttonContainer);
+    console.log('Added button to thumbnail overlay');
+    return;
+  }
+  
+  // Fallback to the old method if we couldn't find the thumbnail
   const menuContainer = findOrCreateMenuContainer(videoElement);
   menuContainer.appendChild(button);
+  console.log('Used fallback method for browse page button');
 }
 
-// Inject button to video on watch page
-function injectButtonToWatchPage(watchPageElement: Element): void {
+// Inject button to video on watch page with a more reliable approach
+function injectButtonToWatchPage(): void {
+  // First, remove any existing buttons to avoid duplicates
+  removeExistingButtons();
+  
+  // Check if the button was previously hidden by the user
+  const currentVideoId = new URLSearchParams(window.location.search).get('v');
+  const hiddenButtons = sessionStorage.getItem('ytSmartPlaylistHiddenButtons') || '';
+  const isHiddenForCurrentVideo = hiddenButtons.includes(currentVideoId || '');
+  
+  // Only continue if the button wasn't manually hidden
+  if (isHiddenForCurrentVideo) {
+    console.log('Button was manually hidden for this video, not showing');
+    return;
+  }
+  
   // Get video metadata
   const videoData = extractWatchPageMetadata();
   
   // Create button element
-  const button = createSmartPlaylistButton('Add to Smart Playlist');
+  const button = createSmartPlaylistButton();
+  button.classList.add('ytp-smart-playlist-watch-button');
   
   // Add click event handler
   button.addEventListener('click', (e) => {
@@ -160,11 +271,124 @@ function injectButtonToWatchPage(watchPageElement: Element): void {
     handleSmartPlaylistButtonClick(videoData);
   });
   
-  // Find insertion point - below the like/dislike buttons
-  const insertionPoint = watchPageElement.querySelector('#actions');
-  if (insertionPoint) {
-    insertionPoint.appendChild(button);
+  // Create a fixed container for our button that doesn't depend on YouTube's DOM structure
+  const buttonContainer = document.createElement('div');
+  buttonContainer.id = 'yt-smart-playlist-fixed-button';
+  buttonContainer.className = 'yt-smart-playlist-button-container';
+  
+  // Add close button to allow users to dismiss the button
+  const closeButton = document.createElement('button');
+  closeButton.className = 'yt-smart-playlist-close-btn';
+  closeButton.innerHTML = '&times;'; // × symbol
+  closeButton.title = 'Hide';
+  closeButton.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    hideWatchPageButton();
+  });
+  
+  // Add elements to container
+  buttonContainer.appendChild(closeButton);
+  buttonContainer.appendChild(button);
+  
+  // Add the button container to the document body
+  document.body.appendChild(buttonContainer);
+  
+  // Initially position the button
+  positionWatchPageButton();
+  
+  // Set up an observer to watch for changes that might affect button positioning
+  setupWatchPageButtonObserver();
+}
+
+// Function to hide the watch page button temporarily
+function hideWatchPageButton(): void {
+  // Get current video ID
+  const currentVideoId = new URLSearchParams(window.location.search).get('v');
+  if (!currentVideoId) return;
+  
+  // Store in session storage to remember this choice for this video
+  const hiddenButtons = sessionStorage.getItem('ytSmartPlaylistHiddenButtons') || '';
+  sessionStorage.setItem('ytSmartPlaylistHiddenButtons', 
+                         hiddenButtons + (hiddenButtons ? ',' : '') + currentVideoId);
+  
+  // Remove the button from the DOM
+  removeExistingButtons();
+}
+
+// Remove any existing buttons to avoid duplicates
+function removeExistingButtons(): void {
+  const existingButtons = document.querySelectorAll('#yt-smart-playlist-fixed-button');
+  existingButtons.forEach(button => {
+    if (button.parentNode) {
+      button.parentNode.removeChild(button);
+    }
+  });
+}
+
+// Position the watch page button in the correct location - simplified positioning
+function positionWatchPageButton(): void {
+  const buttonContainer = document.getElementById('yt-smart-playlist-fixed-button');
+  if (!buttonContainer) return;
+  
+  // Use simple fixed positioning in the bottom-right corner
+  buttonContainer.style.position = 'fixed';
+  buttonContainer.style.bottom = '30px';
+  buttonContainer.style.right = '30px';
+  buttonContainer.style.zIndex = '9000';
+  buttonContainer.style.display = 'block';
+  
+  // Only adjust for fullscreen mode
+  if (document.fullscreenElement !== null) {
+    buttonContainer.style.bottom = '100px'; // Move higher in fullscreen mode to avoid controls
   }
+  
+  // Make the button more compact on narrow screens
+  if (window.innerWidth < 768) {
+    buttonContainer.classList.add('compact-mode');
+  } else {
+    buttonContainer.classList.remove('compact-mode');
+  }
+}
+
+// Set up an observer to watch for changes that might affect button positioning
+function setupWatchPageButtonObserver(): void {
+  // Only observe fullscreen changes and page navigation
+  // This reduces the number of times the button is repositioned
+  
+  // Listen for fullscreen changes only
+  document.addEventListener('fullscreenchange', positionWatchPageButton);
+  document.addEventListener('webkitfullscreenchange', positionWatchPageButton);
+  document.addEventListener('mozfullscreenchange', positionWatchPageButton);
+  
+  // Window resize (only needed for compact mode)
+  window.addEventListener('resize', throttle(() => {
+    // Check if we're still on a watch page
+    if (document.location.pathname === '/watch') {
+      const buttonContainer = document.getElementById('yt-smart-playlist-fixed-button');
+      if (buttonContainer) {
+        // Only update the compact mode class, not position
+        if (window.innerWidth < 768) {
+          buttonContainer.classList.add('compact-mode');
+        } else {
+          buttonContainer.classList.remove('compact-mode');
+        }
+      }
+    }
+  }, 250));
+  
+  // Minimal mutation observer to detect page navigation away from watch page
+  const observer = new MutationObserver(throttle(() => {
+    // If we navigated away from watch page, remove button
+    if (document.location.pathname !== '/watch') {
+      removeExistingButtons();
+      observer.disconnect();
+    }
+  }, 250));
+  
+  // Only observe the html element for changes to the URL
+  const html = document.documentElement;
+  observer.observe(html, { childList: false, subtree: false, attributes: true, attributeFilter: ['data-url'] });
 }
 
 // Extract metadata from a video element
@@ -246,24 +470,31 @@ function extractVideoId(videoElement: Element): string {
 }
 
 // Create the smart playlist button
-function createSmartPlaylistButton(text = 'Smart Playlist'): HTMLButtonElement {
+function createSmartPlaylistButton(): HTMLButtonElement {
   const button = document.createElement('button');
   button.className = 'ytp-smart-playlist-button';
+  button.title = 'Add to Smart Playlist';
+  
+  // Use a more visible icon and style with text label
   button.innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="min-width: 16px; margin-right: 6px;">
       <path d="M4 11a9 9 0 0 1 9 9"></path>
       <path d="M4 4a16 16 0 0 1 16 16"></path>
       <circle cx="5" cy="19" r="2"></circle>
     </svg>
-    <span>${text}</span>
+    <span>Add to Playlist</span>
   `;
+  
+  // Add a data attribute for debugging
+  button.dataset.smartPlaylistButton = 'true';
+  
   return button;
 }
 
 // Find or create menu container for the button
 function findOrCreateMenuContainer(videoElement: Element): Element {
   // Try to find existing menu
-  let menuContainer = videoElement.querySelector('.ytd-menu-renderer');
+  let menuContainer = videoElement.querySelector('.ytd-menu-renderer, ytd-menu-renderer');
   
   // If not found, create a new container
   if (!menuContainer) {
@@ -273,10 +504,24 @@ function findOrCreateMenuContainer(videoElement: Element): Element {
     // Find a good place to insert it
     const thumbnail = videoElement.querySelector('#thumbnail');
     if (thumbnail) {
+      // Force position: relative on thumbnail to ensure our container is positioned correctly
+      (thumbnail as HTMLElement).style.position = 'relative';
       thumbnail.appendChild(menuContainer);
     } else {
-      videoElement.appendChild(menuContainer);
+      // Alternative insertion point if thumbnail not found
+      const videoInfo = videoElement.querySelector('.metadata, #meta, ytd-video-meta-block');
+      if (videoInfo) {
+        videoInfo.appendChild(menuContainer);
+      } else {
+        // Last resort - just append to the video element itself
+        videoElement.appendChild(menuContainer);
+      }
     }
+    
+    // Add a debug message to ensure it's being created
+    console.log('Created new menu container for button');
+  } else {
+    console.log('Found existing menu container');
   }
   
   return menuContainer;
@@ -391,11 +636,79 @@ function showPlaylistModal(videoData: VideoData, suggestions: PlaylistSuggestion
   }
 }
 
+// Setup listener for navigation events
+function setupNavigationListener(): void {
+  // Listen for YouTube SPA navigation
+  let lastUrl = window.location.href;
+  let lastPathname = window.location.pathname;
+  
+  // Check for URL changes every 500ms
+  const intervalId = window.setInterval(() => {
+    const currentUrl = window.location.href;
+    const currentPathname = window.location.pathname;
+    
+    // Check if URL changed or if we switched between watch page and other pages
+    if (currentUrl !== lastUrl || (currentPathname !== lastPathname && 
+        (currentPathname === '/watch' || lastPathname === '/watch'))) {
+      
+      console.log('Navigation detected', lastPathname, '->', currentPathname);
+      lastUrl = currentUrl;
+      lastPathname = currentPathname;
+      
+      // Clean up any open modals
+      removeModal();
+      
+      // Remove existing watch page buttons
+      removeExistingButtons();
+      
+      // Reset processed flags for all videos to allow reprocessing
+      document.querySelectorAll('[data-smart-playlist-processed="true"]').forEach((el) => {
+        (el as HTMLElement).dataset.smartPlaylistProcessed = 'false';
+      });
+      
+      // Process videos on the new page after delay, with multiple retries
+      const retryTimes = [100, 500, 1000, 2000, 3000];
+      retryTimes.forEach(delay => {
+      setTimeout(() => {
+          if (document.location.href === currentUrl) {
+        processExistingVideos();
+          }
+        }, delay);
+      });
+    }
+  }, 500);
+  
+  // Also listen for YouTube's custom navigation events
+  document.addEventListener('yt-navigate-finish', () => {
+    console.log('YouTube navigation event detected');
+    removeExistingButtons();
+    setTimeout(processExistingVideos, 100);
+    setTimeout(processExistingVideos, 500);
+  });
+  
+  // Clean up the interval when the page unloads
+  window.addEventListener('beforeunload', () => {
+    window.clearInterval(intervalId);
+  });
+}
+
 // Remove modal
 function removeModal(): void {
-  const modal = document.querySelector('.ytp-smart-playlist-modal');
-  if (modal && modal.parentNode) {
-    modal.parentNode.removeChild(modal);
+  try {
+    const modal = document.querySelector('.ytp-smart-playlist-modal');
+    if (modal && modal.parentNode) {
+      modal.parentNode.removeChild(modal);
+    }
+    
+    // Remove any notifications as well
+    const notifications = document.querySelectorAll('.ytp-smart-playlist-notification');
+    notifications.forEach(notification => {
+      if (notification.parentNode) {
+        notification.parentNode.removeChild(notification);
+      }
+    });
+  } catch (err) {
+    console.error('Error removing modal:', err);
   }
 }
 
@@ -432,9 +745,15 @@ function renderPlaylistOptions(
     }
   }
   
+  // If no suggested playlist was found, select the first playlist by default (if available)
+  if (!selectedPlaylistId && playlists.length > 0) {
+    selectedPlaylistId = playlists[0].id;
+  }
+  
   playlists.forEach(playlist => {
     const item = document.createElement('li');
-    item.className = `ytp-smart-playlist-item ${playlist.title === suggestions.existingPlaylist ? 'suggested' : ''}`;
+    const isSelected = playlist.id === selectedPlaylistId;
+    item.className = `ytp-smart-playlist-item ${playlist.title === suggestions.existingPlaylist ? 'suggested' : ''} ${isSelected ? 'selected' : ''}`;
     item.dataset.playlistId = playlist.id;
     
     item.innerHTML = `
@@ -465,6 +784,12 @@ function renderPlaylistOptions(
       // Select this one
       item.classList.add('selected');
       selectedPlaylistId = playlist.id;
+      
+      // Make sure the Add button is enabled
+      const addButton = container.querySelector('.ytp-smart-playlist-btn-add') as HTMLButtonElement;
+      if (addButton) {
+        addButton.disabled = false;
+      }
     });
     
     playlistList.appendChild(item);
@@ -532,14 +857,6 @@ function renderPlaylistOptions(
   footer.appendChild(addButton);
   
   container.appendChild(footer);
-  
-  // If we have a suggested playlist, select it visually
-  if (selectedPlaylistId) {
-    const suggestedItem = playlistList.querySelector(`[data-playlist-id="${selectedPlaylistId}"]`);
-    if (suggestedItem) {
-      suggestedItem.classList.add('selected');
-    }
-  }
 }
 
 // Show create playlist form
@@ -671,13 +988,60 @@ function createPlaylist(videoData: VideoData, playlistName: string): void {
 // Utility: Throttle function to limit execution frequency
 function throttle(func: (this: unknown, ...args: unknown[]) => void, delay: number): (this: unknown, ...args: unknown[]) => void {
   let lastCall = 0;
+  let timeoutId: number | null = null;
+  
   return function(this: unknown, ...args: unknown[]): void {
     const now = Date.now();
-    if (now - lastCall >= delay) {
+    const remaining = delay - (now - lastCall);
+    
+    // If it's been long enough since the last call
+    if (remaining <= 0) {
       lastCall = now;
-      return func.apply(this, args);
+      
+      // Clear any pending calls
+      if (timeoutId) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      
+      func.apply(this, args);
+    } else if (!timeoutId) {
+      // Schedule a call for the remaining time
+      timeoutId = window.setTimeout(() => {
+        lastCall = Date.now();
+        timeoutId = null;
+        func.apply(this, args);
+      }, remaining);
     }
   };
+}
+
+// Setup retry for processing videos
+function setupProcessingRetry(): void {
+  // Set up more aggressive retries for watch page buttons
+  if (document.location.pathname === '/watch') {
+    // Try multiple times with increasing delays
+    const retryTimes = [500, 1000, 2000, 3000, 5000];
+    
+    retryTimes.forEach(delay => {
+    setTimeout(() => {
+        // Only process if we're still on a watch page
+        if (document.location.pathname === '/watch') {
+      const watchPage = document.querySelector(config.selectors.watchPageVideo);
+          const existingButton = document.getElementById('yt-smart-playlist-fixed-button');
+          
+          // Only create a new button if one doesn't already exist
+          if (watchPage && !existingButton) {
+            console.log(`Retrying watch page button insertion after ${delay}ms`);
+        processWatchPage();
+          } else if (existingButton) {
+            // If button exists, make sure it's positioned correctly
+            positionWatchPageButton();
+      }
+        }
+      }, delay);
+    });
+  }
 }
 
 // Start the content script

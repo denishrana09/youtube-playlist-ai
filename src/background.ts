@@ -2,6 +2,7 @@
 
 // Constants
 const OPENAI_API_URL = 'https://api.openai.com/v1/chat/completions';
+const DEV_MODE = true; // Development flag to avoid API calls
 
 // Define interfaces for our data
 interface VideoData {
@@ -78,7 +79,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   
   if (message.action === 'addToPlaylist') {
-    addVideoToPlaylist(message.videoId, message.playlistId)
+    addVideoToPlaylist(message.videoData.videoId, message.playlistId)
       .then(result => {
         sendResponse({ success: true, result });
       })
@@ -92,7 +93,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message.action === 'createPlaylist') {
-    createPlaylist(message.name, message.videoId)
+    createPlaylist(message.playlistName, message.videoData.videoId)
       .then(result => {
         sendResponse({ success: true, result });
       })
@@ -108,6 +109,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
 // Classify video using OpenAI API
 async function classifyVideo(videoData: VideoData): Promise<{suggestions: PlaylistSuggestion, rawResponse: string}> {
+  // Use dummy function if in dev mode
+  if (DEV_MODE) {
+    return getDummyClassification(videoData);
+  }
+  
   // Get API key from storage
   const { openaiApiKey } = await chrome.storage.sync.get(['openaiApiKey']);
   
@@ -293,6 +299,36 @@ async function createPlaylist(name: string, videoId: string): Promise<{
     message: 'Playlist created and video added successfully',
     playlistId: `mock-playlist-${updatedPlaylists.length - 1}`,
     playlistName: name
+  };
+}
+
+// Dummy function for development testing
+async function getDummyClassification(videoData: VideoData): Promise<{suggestions: PlaylistSuggestion, rawResponse: string}> {
+  console.log('Using dummy classification for:', videoData.title);
+  
+  // Get existing playlists
+  const playlists = await getUserPlaylists();
+  const playlistNames = playlists.map(p => p.title);
+  
+  // Randomly select a category from default categories
+  const categories = ['Learning', 'Entertainment', 'Music', 'Fitness', 'Technology'];
+  const randomCategory = categories[Math.floor(Math.random() * categories.length)];
+  
+  // Determine if we should use an existing playlist or suggest a new one
+  const useExisting = Math.random() > 0.3 && playlistNames.includes(randomCategory);
+  
+  const dummyResponse = {
+    existingPlaylist: useExisting ? randomCategory : null,
+    newPlaylists: useExisting ? [] : [randomCategory],
+    confidence: 0.7 + (Math.random() * 0.3) // Random confidence between 0.7 and 1.0
+  };
+  
+  // Create a mock raw response that mimics OpenAI's JSON format
+  const rawResponse = JSON.stringify(dummyResponse, null, 2);
+  
+  return {
+    suggestions: dummyResponse,
+    rawResponse
   };
 }
 
