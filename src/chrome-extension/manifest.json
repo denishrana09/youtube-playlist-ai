@@ -36,7 +36,7 @@
     "https://api.openai.com/*"
   ],
   "oauth2": {
-    "client_id": "fake.apps.googleusercontent.com",
+    "client_id": "__CLIENT_ID__",
     "scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]
   }
 } 

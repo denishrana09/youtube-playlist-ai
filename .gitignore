@@ -23,4 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
+# Environment variables
+.env
+.env.production
+.env.*
+
 youtube-smart-playlist-extension.md
