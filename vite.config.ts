@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
 
           // Replace placeholders with env variables
           manifest = manifest.replace(/"__CLIENT_ID__"/g, `"${env.VITE_OAUTH_CLIENT_ID}"`);
+          manifest = manifest.replace(/"__CLIENT_SECRET__"/g, `"${env.VITE_OAUTH_CLIENT_SECRET}"`);
 
           // Write the transformed manifest
           fs.writeFileSync(manifestPath, manifest);

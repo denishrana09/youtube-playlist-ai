@@ -1,4 +1,13 @@
 // Background script for YouTube Smart Playlist Organizer
+import {
+  getFreshToken,
+  completeAuthFlow,
+  selectChannel,
+  checkAuthStatus as oauthCheckAuthStatus,
+  logout as oauthLogout,
+  BasicResponse,
+  AuthStatusResponse
+} from './oauth';
 
 // Constants
 const YOUTUBE_API_BASE_URL = 'https://www.googleapis.com/youtube/v3';
@@ -114,22 +123,6 @@ interface YouTubePlaylistItem {
   snippet: YouTubePlaylistItemSnippet;
 }
 
-// Define interface for auth status response
-interface AuthStatusResponse {
-  isAuthenticated: boolean;
-  chromeSignedIn: boolean;
-  message: string;
-  error?: string;
-  success?: boolean;
-  isLoggedIn?: boolean; // For backward compatibility
-}
-
-// Interface for generic success/error response
-interface BasicResponse {
-  success: boolean;
-  error?: string;
-}
-
 // Interface for playlist items response
 interface PlaylistItemsResponse {
   success: boolean;
@@ -158,136 +151,10 @@ interface PlaylistCreationResult {
   addResult: PlaylistOperationResult;
 }
 
-// OAuth Functions
-
-// Function to get a token (handles interactive prompt)
-function getAuthTokenInteractive(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    console.log('Requesting auth token interactively...');
-    
-    // Define auth parameters specifically for YouTube
-    const authParams = {
-      interactive: true,
-      scopes: ['https://www.googleapis.com/auth/youtube.force-ssl']
-    };
-    
-    chrome.identity.getAuthToken(authParams, (token) => {
-      if (chrome.runtime.lastError) {
-        const errorMessage = chrome.runtime.lastError.message || 'Unknown error';
-        console.error('getAuthTokenInteractive Error:', errorMessage);
-        
-        // Special handling for "The user is not signed in" error
-        if (errorMessage.includes('not signed in')) {
-          console.error('User is not signed in to Chrome. Please sign in to Chrome first and try again.');
-          reject(new Error('Please sign in to Chrome before authenticating. Open Chrome settings and add your account.'));
-        }
-        // Specific handling for common OAuth errors
-        else if (errorMessage.includes('not authorized') || 
-            errorMessage.includes('OAuth2 not granted') ||
-            errorMessage.includes('The user did not approve access')) {
-          console.warn('User denied access or app not verified. Try clicking "Advanced" and then "Go to {app name}" in the consent screen.');
-          reject(new Error('User denied access. If you see "Google hasn\'t verified this app" message, click Advanced and proceed anyway.'));
-        } else {
-          reject(new Error(errorMessage));
-        }
-      } else if (!token) {
-        console.error('getAuthTokenInteractive Error: No token returned but no error present');
-        reject(new Error('Failed to get auth token. No token was returned.'));
-      } else {
-        console.log('Auth token obtained interactively successfully.');
-        resolve(token);
-      }
-    });
-  });
-}
-
-// Function to try getting a cached token silently
-function getAuthTokenSilent(): Promise<string | null> {
-  return new Promise((resolve) => { // Doesn't reject, just resolves with null on failure
-    // Use the same scopes to ensure consistency
-    const authParams = {
-      interactive: false,
-      scopes: ['https://www.googleapis.com/auth/youtube.force-ssl']
-    };
-    
-    chrome.identity.getAuthToken(authParams, (token) => {
-      if (chrome.runtime.lastError || !token) {
-        // Silently ignore errors like "requires user interaction"
-        console.log('Silent token fetch failed or no token cached:', chrome.runtime.lastError?.message);
-        resolve(null);
-      } else {
-        console.log('Auth token obtained silently from cache.');
-        resolve(token);
-      }
-    });
-  });
-}
-
-// Function to remove a cached token (useful when a token becomes invalid)
-function removeCachedAuthToken(token?: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (!token) {
-      // If no token is provided, try to get one silently
-      getAuthTokenSilent()
-        .then(silentToken => {
-          if (!silentToken) {
-            resolve(); // No token to remove, resolve gracefully
-            return;
-          }
-          
-          // Remove the token
-          chrome.identity.removeCachedAuthToken({ token: silentToken }, () => {
-            if (chrome.runtime.lastError) {
-              reject(chrome.runtime.lastError);
-            } else {
-              // Also revoke token access
-              revokeToken(silentToken)
-                .then(() => resolve())
-                .catch(reject);
-            }
-          });
-        })
-        .catch(() => {
-          // Error getting token silently, resolve gracefully
-          resolve();
-        });
-    } else {
-      // Token was provided, remove it
-      chrome.identity.removeCachedAuthToken({ token }, () => {
-        if (chrome.runtime.lastError) {
-          reject(chrome.runtime.lastError);
-        } else {
-          // Also revoke token access
-          revokeToken(token)
-            .then(() => resolve())
-            .catch(reject);
-        }
-      });
-    }
-  });
-}
-
-// Function to revoke a token
-function revokeToken(token: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const revokeUrl = `https://accounts.google.com/o/oauth2/revoke?token=${token}`;
-    
-    fetch(revokeUrl)
-      .then(() => {
-        console.log('Token access revoked successfully');
-        resolve();
-      })
-      .catch(error => {
-        console.error('Error revoking token:', error);
-        reject(error);
-      });
-  });
-}
-
 // Function to make an authenticated API call to YouTube
 async function fetchWithAuth<T>(url: string, options: { method?: string; body?: Record<string, unknown> } = {}): Promise<T> {
   try {
-    const token = await getAuthTokenSilent();
+    const token = await getFreshToken();
     if (!token) {
       throw new Error('Authentication required');
     }
@@ -318,10 +185,6 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
       // Handle auth errors specifically
       if (response.status === 401) {
         console.log('Unauthorized - token may be invalid');
-        
-        // Remove the potentially bad token from cache
-        await removeCachedAuthToken(token);
-        
         throw new Error(`Authentication error (${response.status}). Please try the action again.`);
       }
       
@@ -370,62 +233,6 @@ chrome.runtime.onInstalled.addListener(() => {
   });
 });
 
-// Handle auth status check
-function checkAuthStatus(sendResponse: (response: AuthStatusResponse) => void): void {
-  console.log('Auth status check initiated');
-  
-  // First check if user is signed into Chrome
-  checkChromeSignIn()
-    .then(isSignedIn => {
-      if (!isSignedIn) {
-        console.warn('User is not signed into Chrome');
-        sendResponse({ 
-          isAuthenticated: false, 
-          chromeSignedIn: false,
-          message: 'Please sign in to Chrome before authenticating' 
-        });
-        return;
-      }
-      
-      // User is signed into Chrome, now check for YouTube auth
-      getAuthTokenSilent()
-        .then(token => {
-          const isAuthenticated = !!token;
-          console.log(`Auth status: ${isAuthenticated ? 'Authenticated' : 'Not authenticated'}`);
-          
-          sendResponse({ 
-            isAuthenticated, 
-            chromeSignedIn: true,
-            message: isAuthenticated ? 'Authenticated with YouTube' : 'Not authenticated with YouTube',
-            success: true,
-            isLoggedIn: isAuthenticated // For backward compatibility
-          });
-        })
-        .catch(error => {
-          console.error('Error checking auth status:', error);
-          sendResponse({ 
-            isAuthenticated: false, 
-            chromeSignedIn: true,
-            error: error instanceof Error ? error.message : String(error),
-            message: 'Error checking authentication status',
-            success: false,
-            isLoggedIn: false // For backward compatibility
-          });
-        });
-    })
-    .catch(error => {
-      console.error('Error checking Chrome sign-in:', error);
-      sendResponse({ 
-        isAuthenticated: false, 
-        chromeSignedIn: false,
-        error: error instanceof Error ? error.message : String(error),
-        message: 'Error checking Chrome sign-in status',
-        success: false,
-        isLoggedIn: false // For backward compatibility
-      });
-    });
-}
-
 // Message listener for background operations
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   console.log('Background message received:', message.action);
@@ -470,6 +277,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       
     case 'addToPlaylist':
       handleAddToPlaylist(message.videoData, message.playlistId, sendResponse);
+      return true; // Keep channel open for async response
+
+    case 'selectChannel':
+      handleSelectChannel(message.channelId, sendResponse);
       return true; // Keep channel open for async response
 
     default:
@@ -550,103 +361,84 @@ export async function getPlaylistItems(playlistId: string): Promise<YouTubePlayl
 
 // Function to handle getting authentication status
 function handleGetAuthStatus(sendResponse: (response: AuthStatusResponse) => void): void {
-  checkAuthStatus(sendResponse);
-}
-
-// Function to clear all cached auth tokens
-function clearAllCachedAuthTokens(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    console.log('Clearing all cached auth tokens...');
-    chrome.identity.clearAllCachedAuthTokens(() => {
-      if (chrome.runtime.lastError) {
-        console.error('Error clearing all cached auth tokens:', chrome.runtime.lastError);
-        reject(chrome.runtime.lastError);
-      } else {
-        console.log('All cached auth tokens cleared successfully');
-        resolve();
-      }
-    });
-  });
-}
-
-// Check if the user is signed into Chrome
-function checkChromeSignIn(): Promise<boolean> {
-  return new Promise((resolve) => {
-    // Try to get Chrome identity information
-    try {
-      // This only works if the user is signed in
-      chrome.identity.getProfileUserInfo((userInfo) => {
-        if (chrome.runtime.lastError) {
-          console.error('Error checking Chrome sign-in:', chrome.runtime.lastError);
-          resolve(false);
-          return;
-        }
-        
-        const isSignedIn = !!userInfo && !!userInfo.email && userInfo.email.length > 0;
-        console.log('Chrome sign-in status:', isSignedIn ? 'Signed in' : 'Not signed in');
-        if (isSignedIn) {
-          console.log('User email:', userInfo.email);
-        }
-        resolve(isSignedIn);
-      });
-    } catch (error) {
-      console.error('Exception checking Chrome sign-in:', error);
-      resolve(false);
-    }
-  });
+  oauthCheckAuthStatus().then(sendResponse);
 }
 
 // Function to handle login requests
 function handleLogin(sendResponse: (response: BasicResponse) => void): void {
   console.log('Login request received');
   
-  // First check if the user is signed into Chrome
-  checkChromeSignIn()
-    .then(isSignedIn => {
-      if (!isSignedIn) {
-        console.error('User is not signed into Chrome');
+  completeAuthFlow()
+    .then(result => {
+      if (result.success && result.channels && result.channels.length > 0) {
+        // If there's only one channel, select it automatically
+        if (result.channels.length === 1) {
+          selectChannel(result.channels[0].id)
+            .then(success => {
+              sendResponse({ 
+                success, 
+                message: success ? 'Authentication successful' : 'Failed to select channel' 
+              });
+            })
+            .catch(error => {
+              sendResponse({ 
+                success: false, 
+                error: error instanceof Error ? error.message : String(error) 
+              });
+            });
+        } else {
+          // For multiple channels, return success with channels list
+          sendResponse({ 
+            success: true, 
+            channels: result.channels,
+            message: 'Please select a channel to continue'
+          });
+        }
+      } else {
         sendResponse({ 
           success: false, 
-          error: 'Please sign in to Chrome before authenticating. Open Chrome settings and add your account.'
+          error: 'Could not retrieve YouTube channels'
         });
-        return;
       }
-      
-      // Clear all cached tokens to avoid stale token issues
-      return clearAllCachedAuthTokens()
-        .then(() => {
-          console.log('Attempting to get auth token interactively...');
-          return getAuthTokenInteractive();
-        })
-        .then(token => {
-          console.log('Auth token obtained successfully:', token ? '(token present)' : '(no token)');
-          sendResponse({ success: !!token });
-        })
-        .catch(error => {
-          console.error('Auth error during login:', error);
-          sendResponse({ 
-            success: false, 
-            error: error instanceof Error ? error.message : String(error) 
-          });
-        });
     })
     .catch(error => {
-      console.error('Error checking Chrome sign-in:', error);
+      console.error('Auth error during login:', error);
       sendResponse({ 
         success: false, 
-        error: 'Error checking Chrome sign-in. Please ensure you are signed into Chrome.'
+        error: error instanceof Error ? error.message : String(error) 
       });
     });
 }
 
 // Function to handle logout requests
 function handleLogout(sendResponse: (response: BasicResponse) => void): void {
-  removeCachedAuthToken()
-    .then(() => {
-      sendResponse({ success: true });
+  oauthLogout()
+    .then(success => {
+      sendResponse({ 
+        success,
+        message: success ? 'Logout successful' : 'Logout failed'
+      });
     })
     .catch(error => {
       console.error('Logout error:', error);
+      sendResponse({ 
+        success: false, 
+        error: error instanceof Error ? error.message : String(error) 
+      });
+    });
+}
+
+// Function to handle channel selection
+function handleSelectChannel(channelId: string, sendResponse: (response: BasicResponse) => void): void {
+  selectChannel(channelId)
+    .then(success => {
+      sendResponse({ 
+        success,
+        message: success ? 'Channel selected successfully' : 'Failed to select channel'
+      });
+    })
+    .catch(error => {
+      console.error('Channel selection error:', error);
       sendResponse({ 
         success: false, 
         error: error instanceof Error ? error.message : String(error) 

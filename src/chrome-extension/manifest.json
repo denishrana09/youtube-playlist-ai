@@ -33,10 +33,13 @@
     "https://www.youtube.com/*",
     "https://youtube.googleapis.com/*",
     "https://www.googleapis.com/*",
+    "https://accounts.google.com/o/oauth2/*",
+    "https://oauth2.googleapis.com/*",
     "https://api.openai.com/*"
   ],
   "oauth2": {
     "client_id": "__CLIENT_ID__",
+    "client_secret": "__CLIENT_SECRET__",
     "scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]
   }
 } 
