@@ -24,10 +24,19 @@
       "css": ["content.css"]
     }
   ],
-  "permissions": ["storage", "identity"],
+  "permissions": [
+    "storage", 
+    "identity",
+    "identity.email"
+  ],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://youtube.googleapis.com/*",
+    "https://www.googleapis.com/*",
     "https://api.openai.com/*"
-  ]
-}
+  ],
+  "oauth2": {
+    "client_id": "fake.apps.googleusercontent.com",
+    "scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]
+  }
+} 

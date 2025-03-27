@@ -1,9 +1,6 @@
 // Content script for YouTube Smart Playlist Organizer
 console.log('YouTube Smart Playlist Organizer loaded');
 
-// Development mode flag for debugging
-const DEV_MODE = true; // Set to false for production
-
 // Extend Window interface to include our observer
 declare global {
   interface Window {
@@ -561,8 +558,14 @@ function handleSmartPlaylistButtonClick(videoId: string): void {
       } else {
         console.error('Failed to fetch video data:', response);
         
-        // Handle specific error about API key not being set
-        if (response && response.error && response.error.includes('API key not set')) {
+        // Handle authentication errors
+        if (response.error && (
+            response.error.includes('Authentication required') || 
+            response.error.includes('Authentication error') || 
+            response.error.includes('auth')
+        )) {
+          showAuthRequiredNotification(videoId);
+        } else if (response && response.error && response.error.includes('API key not set')) {
           showNotification('YouTube API key not set. Please set it in the extension options.');
         } else {
           showNotification('Failed to fetch video data. Please try again.');
@@ -573,6 +576,102 @@ function handleSmartPlaylistButtonClick(videoId: string): void {
     console.error('Failed to send message to background script:', err);
     showNotification('Error contacting extension. Please reload the page.');
   }
+}
+
+// Show authentication required notification with login button
+function showAuthRequiredNotification(videoId: string): void {
+  const notification = document.createElement('div');
+  notification.className = 'ytp-smart-playlist-notification auth-notification';
+  
+  const message = document.createElement('div');
+  message.innerHTML = `
+    <div style="margin-bottom: 10px;">YouTube authentication required to access playlists.</div>
+    <div style="font-size: 0.9em; color: #ffcc00; margin-bottom: 8px;">
+      <b>Important:</b>
+    </div>
+    <div style="font-size: 0.9em; color: #ffcc00; margin-bottom: 8px;">
+      1. Make sure you're <b>signed into Chrome browser</b> with a Google account
+    </div>
+    <div style="font-size: 0.9em; color: #ffcc00; margin-bottom: 8px;">
+      2. If you see "Google hasn't verified this app", click "Advanced" and "Go to..." to proceed
+    </div>
+  `;
+  
+  const loginButton = document.createElement('button');
+  loginButton.textContent = 'Login to YouTube';
+  loginButton.className = 'ytp-smart-playlist-login-btn';
+  
+  loginButton.addEventListener('click', () => {
+    // Remove the notification
+    if (notification.parentNode) {
+      notification.parentNode.removeChild(notification);
+    }
+    
+    // Show loading state
+    showNotification('Authenticating with YouTube...', 5000);
+    
+    // First check auth status - this will verify Chrome sign-in
+    chrome.runtime.sendMessage({ action: 'getAuthStatus' }, (statusResponse) => {
+      if (chrome.runtime.lastError) {
+        console.error('Error checking auth status:', chrome.runtime.lastError);
+        showNotification('Error checking authentication status. Please try again.', 5000);
+        return;
+      }
+      
+      console.log('Auth status check:', statusResponse);
+      
+      // If not signed into Chrome, show specific message
+      if (statusResponse && statusResponse.chromeSignedIn === false) {
+        showNotification('Please sign in to Chrome first. Open Chrome settings and add your Google account.', 10000);
+        return;
+      }
+      
+      // Call the login function in the background script
+      chrome.runtime.sendMessage({ action: 'login' }, (response) => {
+        if (chrome.runtime.lastError) {
+          console.error('Error during login:', chrome.runtime.lastError);
+          showNotification('Login failed. Please try again or check console for errors.', 5000);
+          return;
+        }
+        
+        if (response && response.success) {
+          showNotification('Login successful!');
+          
+          // Retry the original action after a brief delay
+          setTimeout(() => {
+            handleSmartPlaylistButtonClick(videoId);
+          }, 1000);
+        } else {
+          const errorMsg = response && response.error 
+            ? response.error
+            : 'Unknown error';
+            
+          console.error('Login failed:', errorMsg);
+          
+          if (errorMsg.includes('not signed in') || errorMsg.includes('sign in to Chrome')) {
+            showNotification('Please sign in to Chrome browser first. Open Chrome settings and add your Google account.', 10000);
+          }
+          else if (errorMsg.includes('not verified') || errorMsg.includes('Advanced')) {
+            showNotification('If you see "Google hasn\'t verified this app", click "Advanced" → "Go to..." to proceed.', 8000);
+          } else {
+            showNotification('Login failed: ' + errorMsg, 5000);
+          }
+        }
+      });
+    });
+  });
+  
+  notification.appendChild(message);
+  notification.appendChild(loginButton);
+  
+  document.body.appendChild(notification);
+  
+  // Remove after 45 seconds (longer than regular notifications)
+  setTimeout(() => {
+    if (notification.parentNode) {
+      notification.parentNode.removeChild(notification);
+    }
+  }, 45000);
 }
 
 // Classify video using OpenAI

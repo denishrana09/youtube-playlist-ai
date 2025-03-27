@@ -384,16 +384,65 @@ html[darker-dark-theme] .ytp-smart-playlist-watch-button:hover,
 /* Notification styles */
 .ytp-smart-playlist-notification {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
-  background-color: #323232;
-  color: white;
-  padding: 12px 24px;
+  top: 20px;
+  right: 20px;
+  padding: 16px;
+  background-color: #fff;
   border-radius: 4px;
-  font-size: 14px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.2);
   z-index: 10000;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
-  animation: notification-slide-in 0.3s ease-out forwards;
+  min-width: 250px;
+  max-width: 400px;
+  animation: notification-slide-in 0.3s ease;
+  color: #030303;
+}
+
+/* Authentication notification specific styles */
+.auth-notification {
+  padding-bottom: 12px;
+  background-color: #f8f8f8;
+  border-left: 4px solid #065fd4;
+}
+
+/* Login button style */
+.ytp-smart-playlist-login-btn {
+  margin-top: 12px;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 2px;
+  background-color: #065fd4;
+  color: white;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.2s;
+  display: block;
+  width: 100%;
+}
+
+.ytp-smart-playlist-login-btn:hover {
+  background-color: #0357b8;
+}
+
+/* Dark theme adjustments for auth notification */
+html[dark] .auth-notification,
+html[darker-dark-theme] .auth-notification,
+[dark-theme-enabled] .auth-notification {
+  background-color: #222;
+  color: #fff;
+}
+
+html[dark] .ytp-smart-playlist-login-btn,
+html[darker-dark-theme] .ytp-smart-playlist-login-btn,
+[dark-theme-enabled] .ytp-smart-playlist-login-btn {
+  background-color: #3ea6ff;
+  color: black;
+}
+
+html[dark] .ytp-smart-playlist-login-btn:hover,
+html[darker-dark-theme] .ytp-smart-playlist-login-btn:hover,
+[dark-theme-enabled] .ytp-smart-playlist-login-btn:hover {
+  background-color: #65b8ff;
 }
 
 @keyframes notification-slide-in {

@@ -2,63 +2,117 @@ import '../global.css';
 import { useState, useEffect } from 'react';
 
 export const Popup = () => {
-  const [count, setCount] = useState(0);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [clientIdConfigured, setClientIdConfigured] = useState(false);
+  const [status, setStatus] = useState('');
 
-  // Load the counter value from storage when the component mounts
+  // Check authentication status when the component mounts
   useEffect(() => {
-    chrome.storage.sync.get(['counter'], (result) => {
-      if (result.counter !== undefined) {
-        setCount(result.counter);
+    // Check if the client ID is configured
+    chrome.storage.sync.get(['oauthClientId'], (result) => {
+      setClientIdConfigured(!!result.oauthClientId);
+    });
+
+    // Check authentication status
+    chrome.runtime.sendMessage({ action: 'checkAuthStatus' }, (response) => {
+      if (response && response.isLoggedIn) {
+        setIsLoggedIn(true);
       }
     });
   }, []);
 
-  const increment = () => {
-    const newCount = count + 1;
-    setCount(newCount);
-    // Save the new counter value to storage
-    chrome.storage.sync.set({ counter: newCount });
+  const handleLogin = () => {
+    setStatus('Logging in...');
+    chrome.runtime.sendMessage({ action: 'login' }, (response) => {
+      if (response && response.success) {
+        setIsLoggedIn(true);
+        setStatus('Login successful!');
+      } else {
+        setStatus('Login failed: ' + (response.error || 'Unknown error'));
+      }
+      
+      setTimeout(() => {
+        setStatus('');
+      }, 3000);
+    });
   };
 
-  const decrement = () => {
-    const newCount = count - 1;
-    setCount(newCount);
-    // Save the new counter value to storage
-    chrome.storage.sync.set({ counter: newCount });
+  const handleLogout = () => {
+    setStatus('Logging out...');
+    chrome.runtime.sendMessage({ action: 'logout' }, (response) => {
+      if (response && response.success) {
+        setIsLoggedIn(false);
+        setStatus('Logged out successfully!');
+      } else {
+        setStatus('Logout failed: ' + (response.error || 'Unknown error'));
+      }
+      
+      setTimeout(() => {
+        setStatus('');
+      }, 3000);
+    });
   };
 
-  const reset = () => {
-    setCount(0);
-    // Save the new counter value to storage
-    chrome.storage.sync.set({ counter: 0 });
+  const openOptions = () => {
+    chrome.runtime.openOptionsPage();
   };
 
   return (
-    <div className="text-5xl p-10 font-extrabold">
-      <div>This is DR popup.</div>
-      <div className="mt-4">
-        <div className="text-3xl mb-2">Counter: {count}</div>
-        <div className="flex gap-2">
+    <div className="p-6 w-80">
+      <h1 className="text-2xl font-bold mb-4">YouTube Smart Playlist</h1>
+      
+      <div className="mb-4 p-4 bg-gray-100 rounded-lg">
+        <div className="flex items-center justify-between mb-2">
+          <span className="font-medium">Authentication Status:</span>
+          <span className={isLoggedIn ? "text-green-600 font-semibold" : "text-red-600 font-semibold"}>
+            {isLoggedIn ? "Logged In" : "Not Logged In"}
+          </span>
+        </div>
+        
+        {isLoggedIn ? (
           <button 
-            onClick={increment}
-            className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
+            onClick={handleLogout}
+            className="w-full bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
           >
-            Increment
+            Logout
           </button>
-          <button 
-            onClick={decrement}
-            className="bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
-          >
-            Decrement
-          </button>
-          <button 
-            onClick={reset}
-            className="bg-gray-500 hover:bg-gray-700 text-white font-bold py-2 px-4 rounded"
-          >
-            Reset
-          </button>
+        ) : (
+          <div>
+            {!clientIdConfigured && (
+              <div className="mb-2 text-sm text-yellow-700 bg-yellow-100 p-2 rounded">
+                Client ID not configured. Please set it in options.
+              </div>
+            )}
+            <button 
+              onClick={handleLogin}
+              className="w-full bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded mb-2"
+              disabled={!clientIdConfigured}
+            >
+              Login to YouTube
+            </button>
+          </div>
+        )}
+        
+        {status && (
+          <div className="mt-2 text-sm text-center text-gray-700">{status}</div>
+        )}
+      </div>
+      
+      <div className="border-t pt-4">
+        <button 
+          onClick={openOptions}
+          className="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded"
+        >
+          Open Settings
+        </button>
+        
+        <div className="mt-4 text-xs text-gray-500">
+          <p>Click the "Add to Smart Playlist" button on any YouTube video to organize it with AI.</p>
+          <p className="mt-1">For help with setup, see the included documentation.</p>
         </div>
       </div>
     </div>
   );
 };
+
+export default Popup;
