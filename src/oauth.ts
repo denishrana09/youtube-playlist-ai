@@ -218,6 +218,9 @@ export async function storeChannelCredentials(
     currentChannelId: channelId
   });
   
+  // Clean up temporary token data after successful storage
+  await chrome.storage.local.remove('tokenData');
+  
   console.log('Credentials stored successfully for channel ID:', channelId);
 }
 
@@ -369,8 +372,11 @@ export async function completeAuthFlow(): Promise<{success: boolean, channels?: 
     // Step 3: Get channels available to the user
     const channels = await fetchUserChannels(tokenData.access_token);
     
-    // Store available channels for later selection
-    await chrome.storage.local.set({ availableChannels: channels });
+    // Store available channels and token data for later selection
+    await chrome.storage.local.set({ 
+      availableChannels: channels,
+      tokenData: tokenData
+    });
     
     console.log('Auth flow completed successfully with', channels.length, 'channels');
     
@@ -393,12 +399,13 @@ export async function selectChannel(channelId: string): Promise<boolean> {
     
     // Get available channels
     const data: LocalStorageData = await new Promise((resolve) => {
-      chrome.storage.local.get("availableChannels", (result) => {
+      chrome.storage.local.get(["availableChannels", "tokenData"], (result) => {
         resolve(result as unknown as LocalStorageData);
       });
     });
     
     const channels = data.availableChannels as ChannelInfo[] || [];
+    const tokenData = data.tokenData as TokenResponse;
     
     if (!channels || channels.length === 0) {
       console.error('No available channels found');
@@ -412,11 +419,13 @@ export async function selectChannel(channelId: string): Promise<boolean> {
       throw new Error("Selected channel not found");
     }
     
-    // Get fresh tokens for this channel
-    const code = await initiateAuth();
-    const tokenData = await getTokenFromCode(code);
+    // We don't need to do a second OAuth flow, use the tokens we already have
+    if (!tokenData) {
+      console.error('No token data available, need to authenticate first');
+      throw new Error("No authentication tokens available. Please login again.");
+    }
     
-    // Store the credentials for this channel
+    // Store the credentials for this channel using existing tokens
     await storeChannelCredentials(
       channelId,
       selectedChannel.title,
