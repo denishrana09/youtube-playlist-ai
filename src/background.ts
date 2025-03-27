@@ -240,7 +240,10 @@ function removeCachedAuthToken(token?: string): Promise<void> {
             if (chrome.runtime.lastError) {
               reject(chrome.runtime.lastError);
             } else {
-              resolve();
+              // Also revoke token access
+              revokeToken(silentToken)
+                .then(() => resolve())
+                .catch(reject);
             }
           });
         })
@@ -254,10 +257,30 @@ function removeCachedAuthToken(token?: string): Promise<void> {
         if (chrome.runtime.lastError) {
           reject(chrome.runtime.lastError);
         } else {
-          resolve();
+          // Also revoke token access
+          revokeToken(token)
+            .then(() => resolve())
+            .catch(reject);
         }
       });
     }
+  });
+}
+
+// Function to revoke a token
+function revokeToken(token: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const revokeUrl = `https://accounts.google.com/o/oauth2/revoke?token=${token}`;
+    
+    fetch(revokeUrl)
+      .then(() => {
+        console.log('Token access revoked successfully');
+        resolve();
+      })
+      .catch(error => {
+        console.error('Error revoking token:', error);
+        reject(error);
+      });
   });
 }
 
