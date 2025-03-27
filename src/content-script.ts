@@ -8,6 +8,20 @@ const DEV_MODE = true; // Set to false for production
 declare global {
   interface Window {
     ytSmartPlaylistObserver?: MutationObserver;
+    ytInitialData?: Record<string, unknown>;
+    ytInitialPlayerResponse?: {
+      videoDetails?: {
+        videoId: string;
+        title: string;
+        author: string;
+        channelId: string;
+        isLiveContent: boolean;
+        lengthSeconds: string;
+        keywords?: string[];
+        shortDescription?: string;
+      };
+    };
+    lastLoggedVideoId?: string;
   }
 }
 
@@ -32,6 +46,10 @@ interface VideoData {
   title: string;
   channel: string;
   url: string;
+  description?: string;
+  tags?: string[];
+  channelId?: string;
+  channelDescription?: string;
 }
 
 interface PlaylistSuggestion {
@@ -51,32 +69,29 @@ interface Playlist {
 function initialize(): void {
   console.log('Initializing YouTube Smart Playlist Organizer');
   
-  // Check if we're on a YouTube page
-  if (!document.location.hostname.includes('youtube.com')) {
+  // Only run on YouTube domains
+  if (!window.location.hostname.includes('youtube.com')) {
     return;
   }
-
+  
   // Create container for React modals
   createReactContainer();
   
-  // Add navigation listener to clean up when changing pages
+  // Set up listener for page navigation
   setupNavigationListener();
   
-  // Start observing for video elements
+  // Set up mutation observer to watch for video elements
   setupMutationObserver();
   
-  // Setup retry mechanism for consistent button display
-  setupProcessingRetry();
+  // First attempt to display buttons
+  handleDOMChanges();
   
-  // Process existing videos on the page - initial pass
+  // Process existing videos initially
   processExistingVideos();
   
-  // Additional processing attempts with increasing delays
-  // This ensures we catch elements that load dynamically
-  const retryTimes = [500, 1000, 2000, 3500, 5000];
-  retryTimes.forEach(delay => {
-    setTimeout(processExistingVideos, delay);
-  });
+  // Setup additional processing attempts with increasing delays
+  // This helps catch dynamically loaded elements
+  setupProcessingRetry();
 }
 
 // Setup mutation observer to detect new videos loaded dynamically
@@ -88,7 +103,7 @@ function setupMutationObserver(): void {
   if (!mainContent) {
     // Fallback to body if we can't find a more specific element
     console.log('Could not find main content element, using body as fallback');
-    const observer = new MutationObserver(throttle(handleDOMChanges, 1000)); // Increased throttle time
+    const observer = new MutationObserver(throttle(handleDOMChanges, 1000));
     
     observer.observe(document.body, {
       childList: true,
@@ -99,7 +114,7 @@ function setupMutationObserver(): void {
     window.ytSmartPlaylistObserver = observer;
   } else {
     console.log('Setting up targeted mutation observer');
-    const observer = new MutationObserver(throttle(handleDOMChanges, 1000)); // Increased throttle time
+    const observer = new MutationObserver(throttle(handleDOMChanges, 1000));
     
     observer.observe(mainContent, {
       childList: true,
@@ -192,7 +207,7 @@ function processWatchPage(): void {
   if (!watchPage) return;
   
   try {
-    // Create and inject a fixed-position button for watch page
+    // Create and inject a button for watch page
     injectButtonToWatchPage();
     
     // Mark as processed
@@ -204,8 +219,13 @@ function processWatchPage(): void {
 
 // Inject button to video on browse pages
 function injectButtonToBrowseVideo(videoElement: Element): void {
-  // Get video metadata
-  const videoData = extractVideoMetadata(videoElement);
+  // Extract only the video ID
+  const videoId = extractVideoId(videoElement);
+  
+  if (!videoId) {
+    console.warn('Could not extract video ID from element');
+    return;
+  }
   
   // Create button element
   const button = createSmartPlaylistButton();
@@ -217,7 +237,7 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
   button.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    handleSmartPlaylistButtonClick(videoData);
+    handleSmartPlaylistButtonClick(videoId);
   });
   
   // Find a good place to insert the button
@@ -244,7 +264,7 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
   console.log('Used fallback method for browse page button');
 }
 
-// Inject button to video on watch page with a more reliable approach
+// Inject button to video on watch page
 function injectButtonToWatchPage(): void {
   // First, remove any existing buttons to avoid duplicates
   removeExistingButtons();
@@ -260,8 +280,10 @@ function injectButtonToWatchPage(): void {
     return;
   }
   
-  // Get video metadata
-  const videoData = extractWatchPageMetadata();
+  if (!currentVideoId) {
+    console.warn('Could not find video ID on watch page');
+    return;
+  }
   
   // Create button element
   const button = createSmartPlaylistButton();
@@ -271,10 +293,10 @@ function injectButtonToWatchPage(): void {
   button.addEventListener('click', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    handleSmartPlaylistButtonClick(videoData);
+    handleSmartPlaylistButtonClick(currentVideoId);
   });
   
-  // Create a fixed container for our button that doesn't depend on YouTube's DOM structure
+  // Create a fixed container for our button
   const buttonContainer = document.createElement('div');
   buttonContainer.id = 'yt-smart-playlist-fixed-button';
   buttonContainer.className = 'yt-smart-playlist-button-container';
@@ -392,158 +414,6 @@ function setupWatchPageButtonObserver(): void {
   // Only observe the html element for changes to the URL
   const html = document.documentElement;
   observer.observe(html, { childList: false, subtree: false, attributes: true, attributeFilter: ['data-url'] });
-}
-
-// Extract metadata from a video element
-function extractVideoMetadata(videoElement: Element): VideoData {
-  // Debug information to help identify DOM structure
-  if (DEV_MODE) console.debug('Extracting metadata from element:', videoElement);
-  
-  // Extract basic metadata from thumbnail with expanded selectors for channel
-  const titleElement = videoElement.querySelector('#video-title, .title, .style-scope.ytd-rich-grid-media');
-  const channelElement = videoElement.querySelector(
-    '.ytd-channel-name, #channel-name, #text.ytd-channel-name, .style-scope.ytd-rich-grid-media #channel-name, ' + 
-    'ytd-channel-name a, #byline-container, #metadata #channel-name, .ytd-video-meta-block #channel-name'
-  );
-  
-  const videoId = extractVideoId(videoElement);
-
-  // Get clean title text by filtering out unnecessary content
-  let title = 'Unknown Title';
-  if (titleElement && titleElement.textContent) {
-    // Clean the title - remove timestamps and "Now playing" text
-    let rawTitle = titleElement.textContent.trim();
-    
-    // Debug raw title
-    if (DEV_MODE) console.debug('Raw title:', rawTitle);
-    
-    // Remove timestamps (typically in format of MM:SS or H:MM:SS)
-    rawTitle = rawTitle.replace(/\d+:\d+(?::\d+)?\s*(?:Now playing)?\s*/g, '');
-    
-    // Remove empty lines and bullet points
-    rawTitle = rawTitle.replace(/\n+\s*•\s*/g, ' ');
-    rawTitle = rawTitle.replace(/\n+/g, ' ');
-    
-    // Remove view count and time information
-    rawTitle = rawTitle.replace(/\s*•\s*\d+K?\s*views\s*\d+\s*years?\s*ago\s*/g, '');
-    
-    // Final cleanup of multiple spaces
-    title = rawTitle.replace(/\s{2,}/g, ' ').trim();
-    
-    // Debug cleaned title
-    if (DEV_MODE) console.debug('Cleaned title:', title);
-  } else if (DEV_MODE) {
-    console.warn('Could not find title element', videoElement);
-  }
-  
-  // Get clean channel text
-  let channel = 'Unknown Channel';
-  
-  // Try different methods to get the channel name
-  if (channelElement && channelElement.textContent) {
-    channel = channelElement.textContent.trim();
-    if (DEV_MODE) console.debug('Found channel from primary selector:', channel);
-  } else {
-    // Secondary attempt with a broader search for channel name
-    const metadataSection = videoElement.querySelector('#metadata, .metadata, .ytd-video-meta-block');
-    if (metadataSection) {
-      // Try to find text that might be a channel
-      const possibleChannelElements = metadataSection.querySelectorAll('span, yt-formatted-string, a');
-      for (const element of possibleChannelElements) {
-        const text = element.textContent?.trim();
-        // Skip empty text, timestamps and view counts
-        if (text && !/^\d+:/.test(text) && !/views|ago/.test(text)) {
-          channel = text;
-          if (DEV_MODE) console.debug('Found channel from secondary search:', channel, element);
-          break;
-        }
-      }
-    } else if (DEV_MODE) {
-      console.warn('Could not find metadata section for channel extraction', videoElement);
-    }
-  }
-  
-  // Remove any bullet points or other separators from channel name
-  channel = channel.replace(/^•\s*|\s*•$/g, '').trim();
-  
-  const result = {
-    videoId,
-    title,
-    channel,
-    url: `https://www.youtube.com/watch?v=${videoId}`,
-  };
-  
-  // Log the final result for debugging
-  if (DEV_MODE) console.debug('Final metadata extraction:', result);
-  
-  return result;
-}
-
-// Extract metadata from watch page
-function extractWatchPageMetadata(): VideoData {
-  const videoId = new URLSearchParams(window.location.search).get('v') || '';
-  
-  // More specific selectors for watch page
-  const titleElement = document.querySelector('h1.title, h1.ytd-watch-metadata, h1.style-scope.ytd-watch-metadata');
-  const channelElement = document.querySelector('#owner-name a, #owner #text, .ytd-channel-name a, #channel-name a');
-  
-  // Try to get title from document title first (more reliable)
-  let title = '';
-  if (document.title) {
-    // YouTube titles are typically formatted as "Title - YouTube"
-    title = document.title.replace(/ - YouTube$/, '').trim();
-  }
-  
-  // Fallback to DOM element if needed
-  if (!title && titleElement && titleElement.textContent) {
-    title = titleElement.textContent.trim();
-  }
-  
-  // Additional fallback selectors for title
-  if (!title) {
-    const altTitleElement = document.querySelector('[id="title"] h1, [id="title"] yt-formatted-string, .title.style-scope.ytd-video-primary-info-renderer');
-    if (altTitleElement && altTitleElement.textContent) {
-      title = altTitleElement.textContent.trim();
-    }
-  }
-  
-  // Clean up title if it has any common issues
-  title = title.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-  
-  // Try to get channel - hierarchy of methods
-  let channel = 'Unknown Channel';
-  
-  if (channelElement && channelElement.textContent) {
-    channel = channelElement.textContent.trim();
-  }
-  
-  // If channel still not found, try other selectors
-  if (channel === 'Unknown Channel') {
-    const altChannelElements = [
-      document.querySelector('#meta-contents #channel-name, #meta #channel-name, #meta .ytd-channel-name'),
-      document.querySelector('.ytd-video-owner-renderer #text'),
-      document.querySelector('#upload-info .ytd-channel-name')
-    ];
-    
-    for (const element of altChannelElements) {
-      if (element && element.textContent) {
-        channel = element.textContent.trim();
-        if (channel) break;
-      }
-    }
-  }
-  
-  // Remove any bullet points or other separators from channel name
-  channel = channel.replace(/^•\s*|\s*•$/g, '').trim();
-  
-  console.log('Extracted watch page metadata:', { title, channel, videoId });
-  
-  return {
-    videoId,
-    title,
-    channel,
-    url: window.location.href,
-  };
 }
 
 // Extract video ID from various sources
@@ -665,15 +535,18 @@ function findOrCreateMenuContainer(videoElement: Element): Element {
 }
 
 // Handle button click
-function handleSmartPlaylistButtonClick(videoData: VideoData): void {
-  console.log('Smart Playlist button clicked for video:', videoData);
+function handleSmartPlaylistButtonClick(videoId: string): void {
+  console.log('Smart Playlist button clicked for video ID:', videoId);
   
   try {
-    // Send message to background script to handle the AI classification
+    // Show loading notification
+    showNotification('Loading video data...');
+    
+    // Send message to background script to fetch video data from YouTube API
     chrome.runtime.sendMessage({
-      action: 'classifyVideo',
-      videoData
-    }, response => {
+      action: 'fetchVideoData',
+      videoId: videoId
+    }, (response) => {
       if (chrome.runtime.lastError) {
         console.error('Error sending message:', chrome.runtime.lastError);
         showNotification('Error contacting extension. Please reload the page and try again.');
@@ -681,16 +554,18 @@ function handleSmartPlaylistButtonClick(videoData: VideoData): void {
       }
 
       if (response && response.success) {
-        console.log('Classification successful:', response);
-        showPlaylistModal(videoData, response.suggestions);
+        console.log('Video data fetched successfully:', response.videoData);
+        
+        // Now classify the video with the fetched data
+        classifyVideo(response.videoData);
       } else {
-        console.error('Classification failed:', response);
+        console.error('Failed to fetch video data:', response);
         
         // Handle specific error about API key not being set
         if (response && response.error && response.error.includes('API key not set')) {
-          showNotification('OpenAI API key not set. Please set it in the extension options.');
+          showNotification('YouTube API key not set. Please set it in the extension options.');
         } else {
-          showNotification('Failed to classify video. Please try again.');
+          showNotification('Failed to fetch video data. Please try again.');
         }
       }
     });
@@ -698,6 +573,35 @@ function handleSmartPlaylistButtonClick(videoData: VideoData): void {
     console.error('Failed to send message to background script:', err);
     showNotification('Error contacting extension. Please reload the page.');
   }
+}
+
+// Classify video using OpenAI
+function classifyVideo(videoData: VideoData): void {
+  // Send message to background script to handle the AI classification
+  chrome.runtime.sendMessage({
+    action: 'classifyVideo',
+    videoData: videoData
+  }, response => {
+    if (chrome.runtime.lastError) {
+      console.error('Error sending message:', chrome.runtime.lastError);
+      showNotification('Error contacting extension. Please reload the page and try again.');
+      return;
+    }
+
+    if (response && response.success) {
+      console.log('Classification successful:', response);
+      showPlaylistModal(videoData, response.suggestions);
+    } else {
+      console.error('Classification failed:', response);
+      
+      // Handle specific error about API key not being set
+      if (response && response.error && response.error.includes('API key not set')) {
+        showNotification('OpenAI API key not set. Please set it in the extension options.');
+      } else {
+        showNotification('Failed to classify video. Please try again.');
+      }
+    }
+  });
 }
 
 // Show notification
@@ -806,9 +710,9 @@ function setupNavigationListener(): void {
       // Process videos on the new page after delay, with multiple retries
       const retryTimes = [100, 500, 1000, 2000, 3000];
       retryTimes.forEach(delay => {
-      setTimeout(() => {
+        setTimeout(() => {
           if (document.location.href === currentUrl) {
-        processExistingVideos();
+            processExistingVideos();
           }
         }, delay);
       });
@@ -1122,6 +1026,34 @@ function createPlaylist(videoData: VideoData, playlistName: string): void {
   }
 }
 
+// Setup retry for processing videos
+function setupProcessingRetry(): void {
+  // Set up more aggressive retries for watch page buttons
+  if (document.location.pathname === '/watch') {
+    // Try multiple times with increasing delays
+    const retryTimes = [500, 1000, 2000, 3000, 5000];
+    
+    retryTimes.forEach(delay => {
+      setTimeout(() => {
+        // Only process if we're still on a watch page
+        if (document.location.pathname === '/watch') {
+          const watchPage = document.querySelector(config.selectors.watchPageVideo);
+          const existingButton = document.getElementById('yt-smart-playlist-fixed-button');
+          
+          // Only create a new button if one doesn't already exist
+          if (watchPage && !existingButton) {
+            console.log(`Retrying watch page button insertion after ${delay}ms`);
+            processWatchPage();
+          } else if (existingButton) {
+            // If button exists, make sure it's positioned correctly
+            positionWatchPageButton();
+          }
+        }
+      }, delay);
+    });
+  }
+}
+
 // Utility: Throttle function to limit execution frequency
 function throttle(func: (this: unknown, ...args: unknown[]) => void, delay: number): (this: unknown, ...args: unknown[]) => void {
   let lastCall = 0;
@@ -1151,34 +1083,6 @@ function throttle(func: (this: unknown, ...args: unknown[]) => void, delay: numb
       }, remaining);
     }
   };
-}
-
-// Setup retry for processing videos
-function setupProcessingRetry(): void {
-  // Set up more aggressive retries for watch page buttons
-  if (document.location.pathname === '/watch') {
-    // Try multiple times with increasing delays
-    const retryTimes = [500, 1000, 2000, 3000, 5000];
-    
-    retryTimes.forEach(delay => {
-    setTimeout(() => {
-        // Only process if we're still on a watch page
-        if (document.location.pathname === '/watch') {
-      const watchPage = document.querySelector(config.selectors.watchPageVideo);
-          const existingButton = document.getElementById('yt-smart-playlist-fixed-button');
-          
-          // Only create a new button if one doesn't already exist
-          if (watchPage && !existingButton) {
-            console.log(`Retrying watch page button insertion after ${delay}ms`);
-        processWatchPage();
-          } else if (existingButton) {
-            // If button exists, make sure it's positioned correctly
-            positionWatchPageButton();
-      }
-        }
-      }, delay);
-    });
-  }
 }
 
 // Start the content script
