@@ -721,9 +721,16 @@ function showNotification(message: string, duration = 3000): void {
 
 // Show playlist modal
 function showPlaylistModal(videoData: VideoData, suggestions: PlaylistSuggestion): void {
+  // Remove any existing modals first to avoid stacking
+  removeModal();
+
+  // Add class to body to indicate modal is open
+  document.body.classList.add('ytp-playlist-modal-open');
+  
   // Create modal container if it doesn't exist
   const modalContainer = document.createElement('div');
   modalContainer.className = 'ytp-smart-playlist-modal';
+  modalContainer.id = 'ytp-smart-playlist-modal';
   
   // Create modal content
   const modalContent = document.createElement('div');
@@ -839,6 +846,9 @@ function removeModal(): void {
     if (modal && modal.parentNode) {
       modal.parentNode.removeChild(modal);
     }
+    
+    // Remove modal open class from body
+    document.body.classList.remove('ytp-playlist-modal-open');
     
     // Remove any notifications as well
     const notifications = document.querySelectorAll('.ytp-smart-playlist-notification');
@@ -1043,7 +1053,14 @@ function showCreatePlaylistForm(container: HTMLElement, videoData: VideoData, su
   backButton.className = 'ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel';
   backButton.textContent = 'Back';
   backButton.addEventListener('click', () => {
-    showPlaylistModal(videoData, { existingPlaylist: null, newPlaylists: [], confidence: 0 });
+    // We need to refetch the playlists to avoid stacking modals
+    chrome.runtime.sendMessage({ action: 'getUserPlaylists' }, (response) => {
+      if (response && response.success) {
+        renderPlaylistOptions(container, videoData, { existingPlaylist: null, newPlaylists: [], confidence: 0 }, response.playlists);
+      } else {
+        removeModal(); // If error, just close the modal
+      }
+    });
   });
   
   const createButton = document.createElement('button');
