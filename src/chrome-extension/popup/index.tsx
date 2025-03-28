@@ -14,8 +14,8 @@ export const Popup = () => {
     });
 
     // Check authentication status
-    chrome.runtime.sendMessage({ action: 'checkAuthStatus' }, (response) => {
-      if (response && response.isLoggedIn) {
+    chrome.runtime.sendMessage({ action: 'getAuthStatus' }, (response) => {
+      if (response && response.isAuthenticated) {
         setIsLoggedIn(true);
       }
     });

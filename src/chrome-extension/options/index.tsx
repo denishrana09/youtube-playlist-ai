@@ -9,6 +9,7 @@ const Options = () => {
   const [apiKey, setApiKey] = useState('');
   const [defaultPlaylists, setDefaultPlaylists] = useState<string[]>([]);
   const [newPlaylist, setNewPlaylist] = useState('');
+  const [currentChannel, setCurrentChannel] = useState<{ id: string, title: string } | null>(null);
   
   // Shared state
   const [status, setStatus] = useState('');
@@ -29,9 +30,10 @@ const Options = () => {
     });
     
     // Check if user is logged in
-    chrome.runtime.sendMessage({ action: 'checkAuthStatus' }, (response) => {
-      if (response && response.isLoggedIn) {
+    chrome.runtime.sendMessage({ action: 'getAuthStatus' }, (response) => {
+      if (response && response.isAuthenticated) {
         setIsLoggedIn(true);
+        setCurrentChannel(response.currentChannel);
       }
     });
   }, []);
@@ -123,6 +125,23 @@ const Options = () => {
               {isLoggedIn ? "Logged in" : "Not logged in"}
             </span>
           </p>
+          {isLoggedIn && (
+            <p>
+              <div>
+                <span className="text-gray-500 font-semibold">
+                  Authenticated with YouTube channel:{' '}
+                </span>
+                <a
+                  href={`https://www.youtube.com/channel/${currentChannel?.id}`}
+                  className="text-blue-500 hover:text-blue-700 font-bold"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {currentChannel?.title}
+                </a>
+              </div>
+            </p>
+          )}
         </div>
         
         <div className="flex items-center">

@@ -720,7 +720,8 @@ async function getDummyClassification(
 
   const dummySuggestion: PlaylistSuggestion = {
     existingPlaylist: useExisting ? randomCategory : null,
-    newPlaylists: useExisting ? [] : [randomCategory],
+    newPlaylists: [randomCategory],
+    // newPlaylists: useExisting ? [] : [randomCategory],
     confidence: 0.7 + Math.random() * 0.3, // Random confidence between 0.7 and 1.0
   };
 
