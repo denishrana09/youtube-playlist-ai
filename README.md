@@ -10,6 +10,14 @@ A browser extension that uses AI to categorize YouTube videos into appropriate p
 - 🔄 **Quick Organization**: One-click access to add videos to the right playlist
 - ⚙️ **Customizable**: Manage your default playlist categories and preferences
 
+## Todo
+
+- [ ] in "Create New Playlist", horizontal scrollbar visible
+- [ ] in "Add to Playlist", border top visible even if suggsted playlist empty
+- [ ] styling file with global color codes to change color anytime easily
+- [ ] check popup-local, options-local
+- [ ] options page to same dark theme
+
 ## Installation
 
 ### Development Version

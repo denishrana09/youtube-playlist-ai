@@ -962,7 +962,7 @@ function renderPlaylistOptions(
       pill.textContent = name;
       
       pill.addEventListener('click', () => {
-        showCreatePlaylistForm(container, videoData, name);
+        showCreatePlaylistForm(container, videoData, name, suggestions, playlists);
       });
       
       pillsContainer.appendChild(pill);
@@ -985,7 +985,7 @@ function renderPlaylistOptions(
   createNewButton.className = 'ytp-smart-playlist-btn ytp-smart-playlist-btn-create-new';
   createNewButton.textContent = 'Create New';
   createNewButton.addEventListener('click', () => {
-    showCreatePlaylistForm(container, videoData);
+    showCreatePlaylistForm(container, videoData, '', suggestions, playlists);
   });
   
   const addButton = document.createElement('button');
@@ -1010,7 +1010,13 @@ function renderPlaylistOptions(
 }
 
 // Show create playlist form
-function showCreatePlaylistForm(container: HTMLElement, videoData: VideoData, suggestedName = ''): void {
+function showCreatePlaylistForm(
+  container: HTMLElement, 
+  videoData: VideoData, 
+  suggestedName = '', 
+  suggestions?: PlaylistSuggestion,
+  existingPlaylists?: Playlist[]
+): void {
   // Clear container
   container.innerHTML = '';
   
@@ -1052,15 +1058,21 @@ function showCreatePlaylistForm(container: HTMLElement, videoData: VideoData, su
   const backButton = document.createElement('button');
   backButton.className = 'ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel';
   backButton.textContent = 'Back';
+
   backButton.addEventListener('click', () => {
-    // We need to refetch the playlists to avoid stacking modals
-    chrome.runtime.sendMessage({ action: 'getUserPlaylists' }, (response) => {
-      if (response && response.success) {
-        renderPlaylistOptions(container, videoData, { existingPlaylist: null, newPlaylists: [], confidence: 0 }, response.playlists);
-      } else {
-        removeModal(); // If error, just close the modal
-      }
-    });
+    // If we have existing playlists data, use it directly instead of making another API call
+    if (existingPlaylists) {
+      renderPlaylistOptions(container, videoData, suggestions || { existingPlaylist: null, newPlaylists: [], confidence: 0 }, existingPlaylists);
+    } else {
+      // Fallback to API call if no playlists data was passed
+      chrome.runtime.sendMessage({ action: 'getUserPlaylists' }, (response) => {
+        if (response && response.success) {
+          renderPlaylistOptions(container, videoData, suggestions || { existingPlaylist: null, newPlaylists: [], confidence: 0 }, response.playlists);
+        } else {
+          removeModal(); // If error, just close the modal
+        }
+      });
+    }
   });
   
   const createButton = document.createElement('button');
