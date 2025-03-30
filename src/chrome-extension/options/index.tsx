@@ -238,7 +238,7 @@ const Options = () => {
       
       {/* Footer */}
       <footer className="text-center mt-8 pt-4 border-t border-gray-200 text-gray-500 text-sm">
-        <p>© 2023 YouTube Smart Playlist Organizer</p>
+        <p>© 2025 YouTube Smart Playlist Organizer</p>
       </footer>
     </div>
   );

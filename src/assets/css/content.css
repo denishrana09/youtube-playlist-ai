@@ -492,6 +492,9 @@ html[darker-dark-theme] .ytp-smart-playlist-watch-button:hover,
 
 .ytp-smart-playlist-form-group input {
   width: 100%;
+  width: -moz-available;          /* WebKit-based browsers will ignore this. */
+  width: -webkit-fill-available;  /* Mozilla-based browsers will ignore this. */
+  width: fill-available;
   padding: 12px 16px;
   border: 1px solid #d1d5db;
   border-radius: 8px;

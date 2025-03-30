@@ -138,7 +138,7 @@ const Options = () => {
       )}
       
       <footer className="text-center mt-8 pt-4 border-t border-gray-200 text-gray-500 text-sm">
-        <p>© 2023 YouTube Smart Playlist Organizer</p>
+        <p>© 2025 YouTube Smart Playlist Organizer</p>
         <p><a href="https://github.com/yourusername/youtube-smart-playlist" target="_blank" rel="noreferrer" className="text-[#065fd4] no-underline hover:underline">GitHub</a></p>
       </footer>
     </div>
