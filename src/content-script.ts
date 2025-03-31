@@ -201,11 +201,65 @@ function processBrowsePage(): void {
 function processWatchPage(): void {
   const watchPage = document.querySelector(config.selectors.watchPageVideo);
   
-  if (!watchPage) return;
+  if (!watchPage) {
+    console.log('Watch page element not found, waiting...');
+    return;
+  }
   
   try {
+    // Get the current video ID
+    const currentVideoId = new URLSearchParams(window.location.search).get('v');
+    if (!currentVideoId) {
+      console.warn('Could not find video ID in URL');
+      return;
+    }
+
+    // Check if this video has already been processed 
+    if ((watchPage as HTMLElement).dataset.smartPlaylistProcessed === 'true') {
+      console.log('Watch page already processed');
+      return;
+    }
+    
+    // Check if this is a playlist page - if so, don't inject button
+    const isPlaylistPage = 
+      window.location.search.includes('list=') || 
+      document.querySelector('[data-list-item-id]') !== null || 
+      document.querySelector('[data-playlist-id]') !== null ||
+      document.querySelector('[playlist-id]') !== null ||
+      document.querySelector('.ytd-playlist-panel-renderer') !== null ||
+      document.querySelector('[data-is-playlist="true"]') !== null ||
+      document.querySelector('ytd-playlist-panel-video-renderer') !== null;
+    
+    if (isPlaylistPage) {
+      console.log('Skipping button injection for playlist page');
+      (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
+      return;
+    }
+    
+    // Check if this is a Shorts page - skip for now
+    const isShort = 
+      document.querySelector('ytd-shorts') !== null ||
+      document.querySelector('shorts-video') !== null ||
+      document.querySelector('[is-shorts-page]') !== null ||
+      document.querySelector('[is-short]') !== null ||
+      document.location.pathname.includes('/shorts/');
+    
+    if (isShort) {
+      console.log('Skipping button injection for Shorts page - will be implemented in next phase');
+      (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
+      return;
+    }
+    
+    // Check if we're on the right page for the current video ID
+    const urlVideoId = new URLSearchParams(window.location.search).get('v');
+    if (urlVideoId !== currentVideoId) {
+      console.log('URL video ID does not match current video ID, not processing');
+      return;
+    }
+    
     // Create and inject a button for watch page
-    injectButtonToWatchPage();
+    console.log('Injecting button to watch page for video ID:', currentVideoId);
+    injectButtonToWatchPage(isShort);
     
     // Mark as processed
     (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
@@ -224,6 +278,38 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
     return;
   }
   
+  // Check if this is a playlist item or a playlist - if so, don't inject button
+  const isPlaylist = 
+    videoElement.querySelector('[href*="list="]') !== null || 
+    videoElement.closest('[data-list-item-id]') !== null || 
+    videoElement.closest('[data-playlist-id]') !== null ||
+    videoElement.querySelector('[playlist-id]') !== null ||
+    videoElement.querySelector('.ytd-playlist-panel-renderer') !== null ||
+    videoElement.querySelector('[data-is-playlist="true"]') !== null ||
+    videoElement.closest('ytd-playlist-video-renderer') !== null ||
+    videoElement.closest('ytd-playlist-panel-video-renderer') !== null;
+  
+  if (isPlaylist) {
+    console.log('Skipping button injection for playlist item');
+    return;
+  }
+  
+  // Check if this is a Shorts video - if so, skip for now until we have a more consistent solution
+  const isShort = 
+    videoElement.closest('ytd-reel-item-renderer') !== null ||
+    videoElement.closest('ytd-shorts') !== null ||
+    videoElement.closest('[is-short]') !== null ||
+    videoElement.closest('[data-is-short]') !== null ||
+    videoElement.querySelector('.shortsLockupViewModelHostOutsideMetadata') !== null ||
+    videoElement.querySelector('[class*="shorts"]') !== null ||
+    videoElement.querySelector('[id*="shorts"]') !== null ||
+    videoElement.querySelector('#shorts-container') !== null;
+  
+  if (isShort) {
+    console.log('Skipping button injection for Shorts video - will be implemented in next phase');
+    return;
+  }
+  
   // Create button element
   const button = createSmartPlaylistButton();
   
@@ -237,32 +323,50 @@ function injectButtonToBrowseVideo(videoElement: Element): void {
     handleSmartPlaylistButtonClick(videoId);
   });
   
-  // Find a good place to insert the button
-  const thumbnailWrapper = videoElement.querySelector('#thumbnail-container, #thumbnail');
+  // Create a container for our button
+  const buttonContainer = document.createElement('div');
+  buttonContainer.className = 'ytp-smart-playlist-thumbnail-overlay';
+  buttonContainer.appendChild(button);
   
-  if (thumbnailWrapper) {
-    // Create a container for our button
-    const buttonContainer = document.createElement('div');
-    buttonContainer.className = 'ytp-smart-playlist-thumbnail-overlay';
-    buttonContainer.appendChild(button);
-    
-    // Force position: relative on thumbnail to ensure our container is positioned correctly
-    (thumbnailWrapper as HTMLElement).style.position = 'relative';
-    
-    // Add the button container to the thumbnail
-    thumbnailWrapper.appendChild(buttonContainer);
-    console.log('Added button to thumbnail overlay');
+  // For regular videos, try to find the metadata container first
+  const metaContainer = videoElement.querySelector('#meta, #details, ytd-video-meta-block, .metadata, .details');
+  if (metaContainer) {
+    // Make the container absolute positioned relative to the meta container
+    buttonContainer.classList.add('meta-overlay');
+    metaContainer.appendChild(buttonContainer);
+    console.log('Added button to video metadata container');
     return;
   }
   
-  // Fallback to the old method if we couldn't find the thumbnail
+  // If no meta container is found, look for dismissible
+  const dismissibleContainer = videoElement.querySelector('#dismissible');
+  if (dismissibleContainer) {
+    buttonContainer.classList.add('dismissible-overlay');
+    dismissibleContainer.appendChild(buttonContainer);
+    console.log('Added button to dismissible container');
+    return;
+  }
+  
+  // Fallback to the old method if we couldn't find better containers
+  const thumbnailWrapper = videoElement.querySelector('#thumbnail-container, #thumbnail, ytd-thumbnail, .ytd-thumbnail');
+  if (thumbnailWrapper) {
+    // Use absolute positioning, but ensure it's outside clickable area
+    buttonContainer.classList.add('thumbnail-outside-overlay');
+    // Force position: relative on thumbnail to ensure our container is positioned correctly
+    (thumbnailWrapper as HTMLElement).style.position = 'relative';
+    thumbnailWrapper.appendChild(buttonContainer);
+    console.log('Added button to thumbnail (fallback)');
+    return;
+  }
+  
+  // Last resort fallback
   const menuContainer = findOrCreateMenuContainer(videoElement);
   menuContainer.appendChild(button);
-  console.log('Used fallback method for browse page button');
+  console.log('Used last resort fallback for browse page button');
 }
 
 // Inject button to video on watch page
-function injectButtonToWatchPage(): void {
+function injectButtonToWatchPage(isShort = false): void {
   // First, remove any existing buttons to avoid duplicates
   removeExistingButtons();
   
@@ -292,35 +396,117 @@ function injectButtonToWatchPage(): void {
     e.stopPropagation();
     handleSmartPlaylistButtonClick(currentVideoId);
   });
+
+  // Function to try finding and injecting into the title element
+  const tryInjectingToTitle = () => {
+    // Try to find the title element in the above-the-fold section
+    const aboveTheFold = document.querySelector('#above-the-fold');
+    const titleElement = aboveTheFold?.querySelector('#title');
+
+    if (titleElement) {
+      // Create a container for inline placement with the title
+      const buttonContainer = document.createElement('div');
+      buttonContainer.id = 'yt-smart-playlist-title-button';
+      buttonContainer.className = 'yt-smart-playlist-title-button-container';
+      
+      // Add the button to the container
+      buttonContainer.appendChild(button);
+      
+      // Add the container after the title text
+      titleElement.appendChild(buttonContainer);
+      console.log('Added button to video title area');
+      return true;
+    }
+    return false;
+  };
   
-  // Create a fixed container for our button
-  const buttonContainer = document.createElement('div');
-  buttonContainer.id = 'yt-smart-playlist-fixed-button';
-  buttonContainer.className = 'yt-smart-playlist-button-container';
+  // If we can inject now, do it
+  if (tryInjectingToTitle()) {
+    return;
+  }
   
-  // Add close button to allow users to dismiss the button
-  const closeButton = document.createElement('button');
-  closeButton.className = 'yt-smart-playlist-close-btn';
-  closeButton.innerHTML = '&times;'; // × symbol
-  closeButton.title = 'Hide';
-  closeButton.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    hideWatchPageButton();
-  });
+  // Otherwise, set up retries specifically for finding the title element
+  const retryTitleInjection = () => {
+    const retryIntervals = [100, 300, 500, 1000, 2000, 3000];
+    let retryAttempt = 0;
+    
+    const attemptInjection = () => {
+      // Check if we already have a button
+      if (document.getElementById('yt-smart-playlist-title-button') || 
+          document.getElementById('yt-smart-playlist-fixed-button')) {
+        return;
+      }
+      
+      console.log(`Title button injection attempt ${retryAttempt + 1}`);
+      
+      // Try to inject to title
+      if (tryInjectingToTitle()) {
+        return;
+      }
+      
+      // If we've exhausted our retries, fall back to fixed position
+      retryAttempt++;
+      if (retryAttempt >= retryIntervals.length) {
+        console.log('Exhausted title element retries, falling back to fixed position');
+        injectFixedPositionButton();
+        return;
+      }
+      
+      // Otherwise, retry after the next interval
+      setTimeout(attemptInjection, retryIntervals[retryAttempt]);
+    };
+    
+    // Start the retry process
+    attemptInjection();
+  };
   
-  // Add elements to container
-  buttonContainer.appendChild(closeButton);
-  buttonContainer.appendChild(button);
+  // Function to create the fixed position button as fallback
+  const injectFixedPositionButton = () => {
+    // Only inject if we don't already have a button
+    if (document.getElementById('yt-smart-playlist-title-button') || 
+        document.getElementById('yt-smart-playlist-fixed-button')) {
+      return;
+    }
+    
+    console.log('Using fixed position button');
+    
+    // Create a fixed container for our button
+    const buttonContainer = document.createElement('div');
+    buttonContainer.id = 'yt-smart-playlist-fixed-button';
+    buttonContainer.className = 'yt-smart-playlist-button-container';
+    
+    // Add class for shorts if needed
+    if (isShort) {
+      buttonContainer.classList.add('shorts-container');
+    }
+    
+    // Add close button to allow users to dismiss the button
+    const closeButton = document.createElement('button');
+    closeButton.className = 'yt-smart-playlist-close-btn';
+    closeButton.innerHTML = '&times;'; // × symbol
+    closeButton.title = 'Hide';
+    closeButton.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hideWatchPageButton();
+    });
+    
+    // Add elements to container
+    buttonContainer.appendChild(closeButton);
+    buttonContainer.appendChild(button.cloneNode(true));
+    
+    // Add the button container to the document body
+    document.body.appendChild(buttonContainer);
+    
+    // Initially position the button
+    positionWatchPageButton(isShort);
+    
+    // Set up an observer to watch for changes that might affect button positioning
+    setupWatchPageButtonObserver();
+  };
   
-  // Add the button container to the document body
-  document.body.appendChild(buttonContainer);
-  
-  // Initially position the button
-  positionWatchPageButton();
-  
-  // Set up an observer to watch for changes that might affect button positioning
-  setupWatchPageButtonObserver();
+  // Start the retry process for title injection
+  retryTitleInjection();
 }
 
 // Function to hide the watch page button temporarily
@@ -338,25 +524,42 @@ function hideWatchPageButton(): void {
   removeExistingButtons();
 }
 
-// Remove any existing buttons to avoid duplicates
+// Function to remove any existing buttons
 function removeExistingButtons(): void {
-  const existingButtons = document.querySelectorAll('#yt-smart-playlist-fixed-button');
-  existingButtons.forEach(button => {
-    if (button.parentNode) {
-      button.parentNode.removeChild(button);
-    }
-  });
+  // Remove the fixed button container if it exists
+  const existingButtonContainer = document.getElementById('yt-smart-playlist-fixed-button');
+  if (existingButtonContainer) {
+    existingButtonContainer.remove();
+  }
+  
+  // Remove the title button container if it exists
+  const existingTitleButton = document.getElementById('yt-smart-playlist-title-button');
+  if (existingTitleButton) {
+    existingTitleButton.remove();
+  }
+  
+  // Also remove any standalone buttons
+  const existingButtons = document.querySelectorAll('[data-smart-playlist-button="true"]');
+  existingButtons.forEach(button => button.remove());
 }
 
 // Position the watch page button in the correct location - simplified positioning
-function positionWatchPageButton(): void {
+function positionWatchPageButton(isShort = false): void {
   const buttonContainer = document.getElementById('yt-smart-playlist-fixed-button');
   if (!buttonContainer) return;
   
-  // Use simple fixed positioning in the bottom-right corner
+  // Use simple fixed positioning in the bottom-right corner (or adjust for shorts)
   buttonContainer.style.position = 'fixed';
-  buttonContainer.style.bottom = '30px';
-  buttonContainer.style.right = '30px';
+  
+  if (isShort) {
+    // Position differently for shorts
+    buttonContainer.style.bottom = '120px'; // Higher to avoid controls
+    buttonContainer.style.right = '15px';
+  } else {
+    buttonContainer.style.bottom = '30px';
+    buttonContainer.style.right = '30px';
+  }
+  
   buttonContainer.style.zIndex = '9000';
   buttonContainer.style.display = 'block';
   
@@ -379,9 +582,9 @@ function setupWatchPageButtonObserver(): void {
   // This reduces the number of times the button is repositioned
   
   // Listen for fullscreen changes only
-  document.addEventListener('fullscreenchange', positionWatchPageButton);
-  document.addEventListener('webkitfullscreenchange', positionWatchPageButton);
-  document.addEventListener('mozfullscreenchange', positionWatchPageButton);
+  document.addEventListener('fullscreenchange', () => positionWatchPageButton());
+  document.addEventListener('webkitfullscreenchange', () => positionWatchPageButton());
+  document.addEventListener('mozfullscreenchange', () => positionWatchPageButton());
   
   // Window resize (only needed for compact mode)
   window.addEventListener('resize', throttle(() => {
@@ -477,16 +680,15 @@ function extractVideoId(videoElement: Element): string {
 function createSmartPlaylistButton(): HTMLButtonElement {
   const button = document.createElement('button');
   button.className = 'ytp-smart-playlist-button';
-  button.title = 'Add to Smart Playlist';
+  button.title = 'Add to Playlist';
   
-  // Use a more visible icon and style with text label
+  // Use icon-only design instead of text and icon
   button.innerHTML = `
-    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="min-width: 16px; margin-right: 6px;">
+    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
       <path d="M4 11a9 9 0 0 1 9 9"></path>
       <path d="M4 4a16 16 0 0 1 16 16"></path>
       <circle cx="5" cy="19" r="2"></circle>
     </svg>
-    <span>Add to Playlist</span>
   `;
   
   // Add a data attribute for debugging
@@ -1159,25 +1361,59 @@ function setupProcessingRetry(): void {
   // Set up more aggressive retries for watch page buttons
   if (document.location.pathname === '/watch') {
     // Try multiple times with increasing delays
-    const retryTimes = [500, 1000, 2000, 3000, 5000];
+    const retryTimes = [1000, 3000, 5000];
     
     retryTimes.forEach(delay => {
       setTimeout(() => {
         // Only process if we're still on a watch page
         if (document.location.pathname === '/watch') {
           const watchPage = document.querySelector(config.selectors.watchPageVideo);
-          const existingButton = document.getElementById('yt-smart-playlist-fixed-button');
+          const existingFixedButton = document.getElementById('yt-smart-playlist-fixed-button');
+          const existingTitleButton = document.getElementById('yt-smart-playlist-title-button');
           
-          // Only create a new button if one doesn't already exist
-          if (watchPage && !existingButton) {
-            console.log(`Retrying watch page button insertion after ${delay}ms`);
-            processWatchPage();
-          } else if (existingButton) {
-            // If button exists, make sure it's positioned correctly
+          // Only create a new button if no buttons exist and the watch page element exists
+          if (watchPage && !existingFixedButton && !existingTitleButton) {
+            console.log(`Retrying full watch page button insertion after ${delay}ms`);
+            
+            // The DOM might have changed during SPA navigation, so re-process
+            const aboveTheFold = document.querySelector('#above-the-fold');
+            const isAboveTheFoldReady = aboveTheFold && aboveTheFold.querySelector('#title');
+            
+            // If the above-the-fold section is ready, we can safely process
+            if (isAboveTheFoldReady) {
+              processWatchPage();
+            } else {
+              console.log('Above-the-fold section not ready yet, will retry later');
+            }
+          } else if (existingFixedButton) {
+            // If fixed button exists, make sure it's positioned correctly
             positionWatchPageButton();
           }
         }
       }, delay);
+    });
+    
+    // Additionally, set up a DOM observer specifically for the above-the-fold element
+    // This helps when YouTube dynamically loads content after initial page render
+    const bodyObserver = new MutationObserver(throttle(() => {
+      if (document.location.pathname === '/watch') {
+        const aboveTheFold = document.querySelector('#above-the-fold');
+        
+        // If above-the-fold appears and we don't have any buttons yet
+        if (aboveTheFold && 
+            !document.getElementById('yt-smart-playlist-fixed-button') && 
+            !document.getElementById('yt-smart-playlist-title-button')) {
+          console.log('Above-the-fold section detected by observer, processing watch page');
+          processWatchPage();
+          bodyObserver.disconnect(); // No need to keep observing once we've found it
+        }
+      }
+    }, 500));
+    
+    // Start observing the body for changes that might add the above-the-fold section
+    bodyObserver.observe(document.body, { 
+      childList: true, 
+      subtree: true 
     });
   }
 }
