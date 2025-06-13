@@ -282,7 +282,7 @@ function injectHoverButton(videoContainer: HTMLElement, videoId: string): void {
   
   // Create wrapper for positioning
   const buttonWrapper = document.createElement('div');
-  buttonWrapper.className = 'ytp-smart-playlist-hover-wrapper';
+  buttonWrapper.className = 'ytp-smart-playlist-hover-wrapper show'; // Add 'show' class immediately
   buttonWrapper.dataset.videoId = videoId; // Store video ID for debugging
   buttonWrapper.appendChild(button);
   
@@ -313,23 +313,26 @@ function findButtonContainer(videoContainer: HTMLElement): HTMLElement | null {
     '.details',
     '#video-title',
     'h3',
-    '.title'
+    '.title',
+    '#dismissible'
   ];
   
   for (const selector of metaSelectors) {
     const metaContainer = videoContainer.querySelector(selector);
     if (metaContainer) {
-      return metaContainer as HTMLElement;
+      // Make sure the container has relative positioning for absolute positioning of button
+      const element = metaContainer as HTMLElement;
+      if (getComputedStyle(element).position === 'static') {
+        element.style.position = 'relative';
+      }
+      return element;
     }
   }
   
-  // Fallback to dismissible container
-  const dismissible = videoContainer.querySelector('#dismissible');
-  if (dismissible) {
-    return dismissible as HTMLElement;
+  // Fallback to the video container itself
+  if (getComputedStyle(videoContainer).position === 'static') {
+    videoContainer.style.position = 'relative';
   }
-  
-  // Last resort - use the video container itself
   return videoContainer;
 }
 
@@ -399,10 +402,12 @@ function createReactContainer(): void {
 
 // Process video on watch page (keep existing logic for now)
 function processWatchPage(): void {
+  console.log('🎬 Processing watch page...');
+  
   const watchPage = document.querySelector(config.selectors.watchPageVideo);
   
   if (!watchPage) {
-    console.log('Watch page element not found, waiting...');
+    console.log('❌ Watch page element not found, waiting...');
     return;
   }
   
@@ -410,17 +415,19 @@ function processWatchPage(): void {
     // Get the current video ID
     const currentVideoId = new URLSearchParams(window.location.search).get('v');
     if (!currentVideoId) {
-      console.warn('Could not find video ID in URL');
-      return;
-    }
-
-    // Check if this video has already been processed 
-    if ((watchPage as HTMLElement).dataset.smartPlaylistProcessed === 'true') {
-      console.log('Watch page already processed');
+      console.warn('❌ Could not find video ID in URL');
       return;
     }
     
-    // Check if this is a playlist page - if so, don't inject button
+    console.log('📹 Current video ID:', currentVideoId);
+
+    // Check if this video has already been processed 
+    if ((watchPage as HTMLElement).dataset.smartPlaylistProcessed === 'true') {
+      console.log('✅ Watch page already processed');
+      return;
+    }
+    
+    // Check if this is a playlist page - but still show button for main video
     const isPlaylistPage = 
       window.location.search.includes('list=') || 
       document.querySelector('[data-list-item-id]') !== null || 
@@ -431,9 +438,8 @@ function processWatchPage(): void {
       document.querySelector('ytd-playlist-panel-video-renderer') !== null;
     
     if (isPlaylistPage) {
-      console.log('Skipping button injection for playlist page');
-      (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
-      return;
+      console.log('📋 This is a playlist page, but still showing button for main video');
+      // Don't return here - we still want to show the button for the main video
     }
     
     // Check if this is a Shorts page - skip for now
@@ -445,7 +451,7 @@ function processWatchPage(): void {
       document.location.pathname.includes('/shorts/');
     
     if (isShort) {
-      console.log('Skipping button injection for Shorts page - will be implemented in next phase');
+      console.log('📱 Skipping button injection for Shorts page - will be implemented in next phase');
       (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
       return;
     }
@@ -453,23 +459,26 @@ function processWatchPage(): void {
     // Check if we're on the right page for the current video ID
     const urlVideoId = new URLSearchParams(window.location.search).get('v');
     if (urlVideoId !== currentVideoId) {
-      console.log('URL video ID does not match current video ID, not processing');
+      console.log('❌ URL video ID does not match current video ID, not processing');
       return;
     }
     
     // Create and inject a button for watch page
-    console.log('Injecting button to watch page for video ID:', currentVideoId);
+    console.log('🚀 Injecting button to watch page for video ID:', currentVideoId);
     injectButtonToWatchPage(isShort);
     
     // Mark as processed
     (watchPage as HTMLElement).dataset.smartPlaylistProcessed = 'true';
+    console.log('✅ Watch page processing completed');
   } catch (err) {
-    console.error('Error processing watch page:', err);
+    console.error('❌ Error processing watch page:', err);
   }
 }
 
 // Inject button to video on watch page
 function injectButtonToWatchPage(isShort = false): void {
+  console.log('🔧 Starting button injection to watch page...');
+  
   // First, remove any existing buttons to avoid duplicates
   removeExistingButtons();
   
@@ -480,14 +489,16 @@ function injectButtonToWatchPage(isShort = false): void {
   
   // Only continue if the button wasn't manually hidden
   if (isHiddenForCurrentVideo) {
-    console.log('Button was manually hidden for this video, not showing');
+    console.log('🙈 Button was manually hidden for this video, not showing');
     return;
   }
   
   if (!currentVideoId) {
-    console.warn('Could not find video ID on watch page');
+    console.warn('❌ Could not find video ID on watch page');
     return;
   }
+  
+  console.log('🎯 Creating button for video ID:', currentVideoId);
   
   // Create button element
   const button = createSmartPlaylistButton();
@@ -502,12 +513,64 @@ function injectButtonToWatchPage(isShort = false): void {
 
   // Function to try finding and injecting into the title element
   const tryInjectingToTitle = () => {
-    // Try to find the title element in the above-the-fold section
-    const aboveTheFold = document.querySelector('#above-the-fold');
-    const titleElement = aboveTheFold?.querySelector('#title');
+    console.log('Attempting to inject static button to action area...');
+    
+    // Try action buttons area first (more natural placement)
+    const actionSelectors = [
+      '#actions',
+      '#top-level-buttons',
+      '.ytd-watch-metadata #actions',
+      '#primary-button-container',
+      '.ytd-video-primary-info-renderer #actions'
+    ];
+    
+    let actionArea = null;
+    for (const selector of actionSelectors) {
+      actionArea = document.querySelector(selector);
+      console.log(`Trying action selector "${selector}":`, actionArea);
+      if (actionArea) break;
+    }
+
+    if (actionArea) {
+      console.log('Found action area:', actionArea);
+      
+      // Create a container for inline placement with action buttons
+      const buttonContainer = document.createElement('div');
+      buttonContainer.id = 'yt-smart-playlist-title-button';
+      buttonContainer.className = 'yt-smart-playlist-title-button-container';
+      
+      // Add the button to the container
+      buttonContainer.appendChild(button);
+      
+      // Add the container to the action area
+      actionArea.appendChild(buttonContainer);
+      console.log('✅ Added static button to action buttons area');
+      return true;
+    }
+    
+    // Fallback: Try multiple selectors for the title area
+    const titleSelectors = [
+      '#above-the-fold #title',
+      '#title',
+      'ytd-watch-metadata #title',
+      '.ytd-watch-metadata #title',
+      '#primary-inner #title',
+      'h1.ytd-watch-metadata',
+      '.title.ytd-watch-metadata',
+      '#container h1'
+    ];
+    
+    let titleElement = null;
+    for (const selector of titleSelectors) {
+      titleElement = document.querySelector(selector);
+      console.log(`Trying title selector "${selector}":`, titleElement);
+      if (titleElement) break;
+    }
 
     if (titleElement) {
-      // Create a container for inline placement with the title
+      console.log('Found title element:', titleElement);
+      
+      // Create a container for placement below the title
       const buttonContainer = document.createElement('div');
       buttonContainer.id = 'yt-smart-playlist-title-button';
       buttonContainer.className = 'yt-smart-playlist-title-button-container';
@@ -517,16 +580,55 @@ function injectButtonToWatchPage(isShort = false): void {
       
       // Add the container after the title text
       titleElement.appendChild(buttonContainer);
-      console.log('Added button to video title area');
+      console.log('✅ Added static button below video title');
       return true;
     }
+    
+    // Last resort: try to inject near the subscribe button area
+    const subscribeSelectors = [
+      '#subscribe-button',
+      'ytd-subscribe-button-renderer',
+      '#owner',
+      '.ytd-video-owner-renderer',
+      '#top-row #owner'
+    ];
+    
+    let subscribeArea = null;
+    for (const selector of subscribeSelectors) {
+      subscribeArea = document.querySelector(selector);
+      console.log(`Trying subscribe selector "${selector}":`, subscribeArea);
+      if (subscribeArea) break;
+    }
+    
+    if (subscribeArea) {
+      console.log('Found subscribe area:', subscribeArea);
+      
+      const buttonContainer = document.createElement('div');
+      buttonContainer.id = 'yt-smart-playlist-title-button';
+      buttonContainer.className = 'yt-smart-playlist-title-button-container';
+      buttonContainer.style.marginLeft = '12px';
+      
+      buttonContainer.appendChild(button);
+      
+      // Insert after the subscribe button
+      if (subscribeArea.parentNode) {
+        subscribeArea.parentNode.insertBefore(buttonContainer, subscribeArea.nextSibling);
+        console.log('✅ Added static button near subscribe area');
+        return true;
+      }
+    }
+    
+    console.log('❌ Could not find suitable location for static button');
     return false;
   };
   
   // If we can inject now, do it
   if (tryInjectingToTitle()) {
+    console.log('✅ Button injection completed successfully');
     return;
   }
+  
+  console.log('⏳ Title injection failed, setting up retries...');
   
   // Otherwise, set up retries specifically for finding the title element
   const retryTitleInjection = () => {
@@ -537,20 +639,22 @@ function injectButtonToWatchPage(isShort = false): void {
       // Check if we already have a button
       if (document.getElementById('yt-smart-playlist-title-button') || 
           document.getElementById('yt-smart-playlist-fixed-button')) {
+        console.log('✅ Button already exists, stopping retries');
         return;
       }
       
-      console.log(`Title button injection attempt ${retryAttempt + 1}`);
+      console.log(`🔄 Title button injection attempt ${retryAttempt + 1}`);
       
       // Try to inject to title
       if (tryInjectingToTitle()) {
+        console.log('✅ Retry successful!');
         return;
       }
       
       // If we've exhausted our retries, fall back to fixed position
       retryAttempt++;
       if (retryAttempt >= retryIntervals.length) {
-        console.log('Exhausted title element retries, falling back to fixed position');
+        console.log('⚠️ Exhausted title element retries, falling back to fixed position');
         injectFixedPositionButton();
         return;
       }
@@ -1092,14 +1196,14 @@ function setupNavigationListener(): void {
       // Handle watch page if navigated to it
       if (currentPathname === '/watch') {
         // Process watch page after delay, with multiple retries
-        const retryTimes = [100, 500, 1000, 2000, 3000];
-        retryTimes.forEach(delay => {
-          setTimeout(() => {
+      const retryTimes = [100, 500, 1000, 2000, 3000];
+      retryTimes.forEach(delay => {
+        setTimeout(() => {
             if (document.location.href === currentUrl && document.location.pathname === '/watch') {
               processWatchPage();
-            }
-          }, delay);
-        });
+          }
+        }, delay);
+      });
       }
     }
   }, 500);

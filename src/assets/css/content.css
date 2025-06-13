@@ -42,47 +42,61 @@
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
 }
 
-/* Title area button container for watch page */
+/* Title button container - always visible on watch page */
 .yt-smart-playlist-title-button-container {
   display: inline-flex;
   align-items: center;
-  margin-left: 12px;
+  margin-left: 8px;
+  margin-right: 8px;
   vertical-align: middle;
   position: relative;
   z-index: 100;
+  opacity: 1 !important;
+  visibility: visible !important;
 }
 
 /* Make sure the button is always visible when in the title */
 #title .yt-smart-playlist-title-button-container {
-  opacity: 1;
+  opacity: 1 !important;
+  visibility: visible !important;
+  margin-left: 0;
+  margin-top: 8px;
+  display: block; /* Stack below title instead of inline */
 }
 
-/* Title button is smaller to match the title better */
+/* Better positioning when near action buttons */
+#actions .yt-smart-playlist-title-button-container,
+#top-level-buttons .yt-smart-playlist-title-button-container,
+.ytd-watch-metadata #actions .yt-smart-playlist-title-button-container {
+  margin-left: 8px;
+  margin-right: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Title button styling - back to original purple design */
 .yt-smart-playlist-title-button-container .ytp-smart-playlist-watch-button {
-  width: 28px;
-  height: 28px;
-  margin-bottom: 2px; /* Slight adjustment to align better with text */
+  width: 36px;
+  height: 36px;
   background-color: rgba(79, 70, 229, 0.9);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+  border: none;
+  color: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  opacity: 1 !important;
+  visibility: visible !important;
+  transition: all 0.2s ease;
+}
+
+.yt-smart-playlist-title-button-container .ytp-smart-playlist-watch-button:hover {
+  background-color: #4338ca;
+  color: white;
+  transform: scale(1.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
 }
 
 .yt-smart-playlist-title-button-container .ytp-smart-playlist-watch-button svg {
-  width: 14px;
-  height: 14px;
-}
-
-/* Dark theme adjustments */
-html[dark] .ytp-smart-playlist-watch-button,
-html[darker-dark-theme] .ytp-smart-playlist-watch-button,
-[dark-theme-enabled] .ytp-smart-playlist-watch-button {
-  background-color: rgba(99, 102, 241, 0.9);
-  color: white;
-}
-
-html[dark] .ytp-smart-playlist-watch-button:hover,
-html[darker-dark-theme] .ytp-smart-playlist-watch-button:hover,
-[dark-theme-enabled] .ytp-smart-playlist-watch-button:hover {
-  background-color: #818cf8;
+  width: 20px;
+  height: 20px;
 }
 
 /* New fixed button container for watch page - static positioning */
@@ -937,7 +951,24 @@ html[darker-dark-theme] .ytp-smart-playlist-login-btn:hover,
   pointer-events: none;
 }
 
-/* Show button only on metadata/title area hover, not whole video */
+/* Show button when explicitly shown via JavaScript */
+.ytp-smart-playlist-hover-wrapper.show {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* Fallback: Show button on any hover within the video container */
+ytd-rich-item-renderer:hover .ytp-smart-playlist-hover-wrapper,
+ytd-grid-video-renderer:hover .ytp-smart-playlist-hover-wrapper,
+ytd-compact-video-renderer:hover .ytp-smart-playlist-hover-wrapper,
+ytd-video-renderer:hover .ytp-smart-playlist-hover-wrapper {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* More specific selectors for metadata hover */
 ytd-rich-item-renderer #meta:hover .ytp-smart-playlist-hover-wrapper,
 ytd-rich-item-renderer #details:hover .ytp-smart-playlist-hover-wrapper,
 ytd-rich-item-renderer .ytd-video-meta-block:hover .ytp-smart-playlist-hover-wrapper,
