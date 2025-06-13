@@ -19,13 +19,20 @@ declare global {
       };
     };
     lastLoggedVideoId?: string;
+    ytSmartPlaylistHoverListener?: boolean;
   }
 }
 
 // Configuration
 const config = {
   selectors: {
-    videoThumbnails: '#contents ytd-rich-item-renderer, #contents ytd-grid-video-renderer, #contents ytd-compact-video-renderer',
+    // Video containers for hover detection
+    videoContainers: [
+      'ytd-rich-item-renderer',
+      'ytd-grid-video-renderer', 
+      'ytd-compact-video-renderer',
+      'ytd-video-renderer'
+    ],
     watchPageVideo: 'ytd-watch-flexy',
     watchPageInfoSection: '#above-the-fold, #top-row, ytd-watch-metadata',
     primaryControlsSection: '#primary-button-container, .ytd-watch-metadata',
@@ -35,7 +42,9 @@ const config = {
 };
 
 // State
-let observerActive = false;
+let currentHoveredButton: HTMLElement | null = null;
+let currentHoveredVideoContainer: HTMLElement | null = null;
+let hoverTimeout: number | null = null;
 
 // Define interfaces for our data
 interface VideoData {
@@ -77,62 +86,301 @@ function initialize(): void {
   // Set up listener for page navigation
   setupNavigationListener();
   
-  // Set up mutation observer to watch for video elements
-  setupMutationObserver();
+  // Set up dynamic hover listeners for browse pages
+  setupDynamicHoverListeners();
   
-  // First attempt to display buttons
-  handleDOMChanges();
-  
-  // Process existing videos initially
-  processExistingVideos();
-  
-  // Setup additional processing attempts with increasing delays
-  // This helps catch dynamically loaded elements
-  setupProcessingRetry();
+  // Handle watch page separately (keep existing logic for now)
+  if (document.location.pathname === '/watch') {
+    processWatchPage();
+  }
 }
 
-// Setup mutation observer to detect new videos loaded dynamically
-function setupMutationObserver(): void {
-  if (observerActive) return;
-  
-  // Use a more targeted approach - only observe the main content area
-  const mainContent = document.querySelector('#content, #page-manager');
-  if (!mainContent) {
-    // Fallback to body if we can't find a more specific element
-    console.log('Could not find main content element, using body as fallback');
-    const observer = new MutationObserver(throttle(handleDOMChanges, 1000));
-    
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-    });
-    
-    // Store the observer reference for potential disconnection later
-    window.ytSmartPlaylistObserver = observer;
-  } else {
-    console.log('Setting up targeted mutation observer');
-    const observer = new MutationObserver(throttle(handleDOMChanges, 1000));
-    
-    observer.observe(mainContent, {
-      childList: true,
-      subtree: true,
-    });
-    
-    // Store the observer reference for potential disconnection later
-    window.ytSmartPlaylistObserver = observer;
+// Setup dynamic hover listeners using event delegation
+function setupDynamicHoverListeners(): void {
+  // Prevent multiple listeners
+  if (window.ytSmartPlaylistHoverListener) {
+    return;
   }
   
-  observerActive = true;
-  console.log('Mutation observer started');
+  console.log('Setting up dynamic hover listeners');
+  
+  // Use event delegation on document body with improved event handling
+  document.body.addEventListener('mouseenter', handleVideoHover, true);
+  document.body.addEventListener('mouseleave', handleVideoLeave, true);
+  
+  window.ytSmartPlaylistHoverListener = true;
+}
+
+// Helper function to check if an element is in a metadata area
+function isInMetadataArea(element: HTMLElement): boolean {
+  return !!(element.closest('#meta') || 
+           element.closest('#details') || 
+           element.closest('ytd-video-meta-block') || 
+           element.closest('.metadata') || 
+           element.closest('.details') || 
+           element.closest('#video-title') || 
+           element.closest('h3') || 
+           element.closest('.title'));
+}
+
+// Handle mouse enter on video elements with debouncing
+function handleVideoHover(event: Event): void {
+  const target = event.target as HTMLElement;
+  
+  // Only trigger on metadata/title elements, not the whole video
+  if (!isInMetadataArea(target)) return;
+  
+  // Find the video container
+  const videoContainer = findVideoContainer(target);
+  if (!videoContainer) return;
+  
+  // If we're already hovering over the same container, don't do anything
+  if (currentHoveredVideoContainer === videoContainer) return;
+  
+  // Clear any existing timeout
+  if (hoverTimeout) {
+    clearTimeout(hoverTimeout);
+    hoverTimeout = null;
+  }
+  
+  // Skip if this is a playlist, shorts, or already has a button
+  if (shouldSkipVideo(videoContainer)) return;
+  
+  // Extract video ID
+  const videoId = extractVideoId(videoContainer);
+  if (!videoId) return;
+  
+  // Set current hovered container
+  currentHoveredVideoContainer = videoContainer;
+  
+  // Debounce the button injection to prevent flickering
+  hoverTimeout = window.setTimeout(() => {
+    // Double-check we're still hovering over the same container
+    if (currentHoveredVideoContainer === videoContainer) {
+      injectHoverButton(videoContainer, videoId);
+    }
+    hoverTimeout = null;
+  }, 100); // 100ms delay to prevent rapid flickering
+}
+
+// Handle mouse leave from video elements with debouncing
+function handleVideoLeave(event: Event): void {
+  const target = event.target as HTMLElement;
+  
+  // Only process leave events from metadata elements
+  if (!isInMetadataArea(target)) return;
+  
+  // Find the video container
+  const videoContainer = findVideoContainer(target);
+  if (!videoContainer) return;
+  
+  // Only process if this is the currently hovered container
+  if (currentHoveredVideoContainer !== videoContainer) return;
+  
+  // Clear any pending hover timeout
+  if (hoverTimeout) {
+    clearTimeout(hoverTimeout);
+    hoverTimeout = null;
+  }
+  
+  // Check if the mouse is actually leaving the metadata area (not just moving to a child)
+  const relatedTarget = (event as MouseEvent).relatedTarget as HTMLElement;
+  if (relatedTarget) {
+    // Check if we're still within any metadata element of the same video
+    if (isInMetadataArea(relatedTarget) && videoContainer.contains(relatedTarget)) {
+      // Mouse is still within the metadata area of the same video, don't remove button
+      return;
+    }
+  }
+  
+  // Clear current hovered container
+  currentHoveredVideoContainer = null;
+  
+  // Remove button with a small delay to prevent flickering when moving between child elements
+  setTimeout(() => {
+    // Only remove if we're not hovering over the same container again
+    if (currentHoveredVideoContainer !== videoContainer) {
+      removeHoverButton(videoContainer);
+    }
+  }, 150); // Slightly longer delay for metadata hover
+}
+
+// Find the video container from any child element
+function findVideoContainer(element: HTMLElement): HTMLElement | null {
+  // Check if the element itself is a video container
+  for (const selector of config.selectors.videoContainers) {
+    if (element.matches(selector)) {
+      return element;
+    }
+  }
+  
+  // Check parents up to 10 levels
+  let current = element.parentElement;
+  let depth = 0;
+  
+  while (current && depth < 10) {
+    for (const selector of config.selectors.videoContainers) {
+      if (current.matches(selector)) {
+        return current;
+      }
+    }
+    current = current.parentElement;
+    depth++;
+  }
+  
+  return null;
+}
+
+// Check if we should skip this video (playlist, shorts, etc.)
+function shouldSkipVideo(videoContainer: HTMLElement): boolean {
+  // Check if this is a playlist item
+  const isPlaylist = 
+    videoContainer.querySelector('[href*="list="]') !== null || 
+    videoContainer.closest('[data-list-item-id]') !== null || 
+    videoContainer.closest('[data-playlist-id]') !== null ||
+    videoContainer.querySelector('[playlist-id]') !== null ||
+    videoContainer.querySelector('.ytd-playlist-panel-renderer') !== null ||
+    videoContainer.querySelector('[data-is-playlist="true"]') !== null ||
+    videoContainer.closest('ytd-playlist-video-renderer') !== null ||
+    videoContainer.closest('ytd-playlist-panel-video-renderer') !== null;
+  
+  if (isPlaylist) return true;
+  
+  // Check if this is a Shorts video
+  const isShort = 
+    videoContainer.closest('ytd-reel-item-renderer') !== null ||
+    videoContainer.closest('ytd-shorts') !== null ||
+    videoContainer.closest('[is-short]') !== null ||
+    videoContainer.closest('[data-is-short]') !== null ||
+    videoContainer.querySelector('.shortsLockupViewModelHostOutsideMetadata') !== null ||
+    videoContainer.querySelector('[class*="shorts"]') !== null ||
+    videoContainer.querySelector('[id*="shorts"]') !== null ||
+    videoContainer.querySelector('#shorts-container') !== null;
+  
+  if (isShort) return true;
+  
+  // Check if button already exists (more specific check)
+  if (videoContainer.querySelector('.ytp-smart-playlist-hover-wrapper')) return true;
+  
+  return false;
+}
+
+// Inject button dynamically on hover
+function injectHoverButton(videoContainer: HTMLElement, videoId: string): void {
+  // Check if button already exists to prevent duplicates
+  if (videoContainer.querySelector('.ytp-smart-playlist-hover-wrapper')) {
+    return;
+  }
+  
+  // Find the best place to inject the button (near title/metadata)
+  const targetContainer = findButtonContainer(videoContainer);
+  if (!targetContainer) return;
+  
+  // Create button
+  const button = createSmartPlaylistButton();
+  button.classList.add('ytp-smart-playlist-hover-button');
+  
+  // Create wrapper for positioning
+  const buttonWrapper = document.createElement('div');
+  buttonWrapper.className = 'ytp-smart-playlist-hover-wrapper';
+  buttonWrapper.dataset.videoId = videoId; // Store video ID for debugging
+  buttonWrapper.appendChild(button);
+  
+  // Add click handler
+  button.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    handleSmartPlaylistButtonClick(videoId);
+  });
+  
+  // Inject into target container
+  targetContainer.appendChild(buttonWrapper);
+  
+  // Store reference for cleanup
+  currentHoveredButton = buttonWrapper;
+  
+  console.log('Injected hover button for video:', videoId);
+}
+
+// Find the best container for the button (near title/metadata)
+function findButtonContainer(videoContainer: HTMLElement): HTMLElement | null {
+  // Try to find metadata/title area first
+  const metaSelectors = [
+    '#meta',
+    '#details', 
+    'ytd-video-meta-block',
+    '.metadata',
+    '.details',
+    '#video-title',
+    'h3',
+    '.title'
+  ];
+  
+  for (const selector of metaSelectors) {
+    const metaContainer = videoContainer.querySelector(selector);
+    if (metaContainer) {
+      return metaContainer as HTMLElement;
+    }
+  }
+  
+  // Fallback to dismissible container
+  const dismissible = videoContainer.querySelector('#dismissible');
+  if (dismissible) {
+    return dismissible as HTMLElement;
+  }
+  
+  // Last resort - use the video container itself
+  return videoContainer;
+}
+
+// Remove hover button
+function removeHoverButton(videoContainer: HTMLElement): void {
+  const existingButton = videoContainer.querySelector('.ytp-smart-playlist-hover-wrapper') as HTMLElement;
+  if (existingButton) {
+    existingButton.remove();
+    console.log('Removed hover button for video:', existingButton.dataset.videoId);
+  }
+  
+  // Clean up the global reference if it matches this container
+  if (currentHoveredButton && videoContainer.contains(currentHoveredButton)) {
+    currentHoveredButton = null;
+  }
+  
+  // Reset the hovered container state if it matches
+  if (currentHoveredVideoContainer === videoContainer) {
+    currentHoveredVideoContainer = null;
+  }
 }
 
 // Clean up resources when the page unloads
 function cleanup(): void {
+  console.log('Cleaning up YouTube Smart Playlist Organizer');
+  
+  // Clear any pending timeouts
+  if (hoverTimeout) {
+    clearTimeout(hoverTimeout);
+    hoverTimeout = null;
+  }
+  
+  // Clear state
+  currentHoveredButton = null;
+  currentHoveredVideoContainer = null;
+  
   if (window.ytSmartPlaylistObserver) {
     console.log('Disconnecting mutation observer');
     window.ytSmartPlaylistObserver.disconnect();
-    observerActive = false;
   }
+  
+  // Clean up hover listeners
+  if (window.ytSmartPlaylistHoverListener) {
+    document.body.removeEventListener('mouseenter', handleVideoHover, true);
+    document.body.removeEventListener('mouseleave', handleVideoLeave, true);
+    window.ytSmartPlaylistHoverListener = false;
+  }
+  
+  // Remove any remaining hover buttons
+  const remainingButtons = document.querySelectorAll('.ytp-smart-playlist-hover-wrapper');
+  remainingButtons.forEach(button => button.remove());
 }
 
 // Add event listener for page unload
@@ -149,55 +397,7 @@ function createReactContainer(): void {
   document.body.appendChild(container);
 }
 
-// Handle DOM changes
-function handleDOMChanges(): void {
-  // Check if we need to process new videos
-  processExistingVideos();
-}
-
-// Process videos that are already on the page
-function processExistingVideos(): void {
-  // Handle different page types
-  if (document.location.pathname === '/watch') {
-    processWatchPage();
-  } else {
-    processBrowsePage();
-  }
-}
-
-// Process videos on browse pages (home, search, channel, etc.)
-function processBrowsePage(): void {
-  try {
-    // Limit the number of videos we process at once to avoid performance issues
-    const maxVideosToProcess = 20;
-    const videoElements = document.querySelectorAll(config.selectors.videoThumbnails);
-    let processedCount = 0;
-    
-    for (let i = 0; i < videoElements.length && processedCount < maxVideosToProcess; i++) {
-      const videoElement = videoElements[i];
-      
-      // Skip if already processed
-      if ((videoElement as HTMLElement).dataset.smartPlaylistProcessed) continue;
-      
-      try {
-        injectButtonToBrowseVideo(videoElement);
-        (videoElement as HTMLElement).dataset.smartPlaylistProcessed = 'true';
-        processedCount++;
-      } catch (err) {
-        console.error('Error processing video element:', err);
-      }
-    }
-    
-    // If we have more videos to process, we'll catch them on the next MutationObserver call
-    if (videoElements.length > maxVideosToProcess) {
-      console.log(`Processed ${processedCount} videos, ${videoElements.length - maxVideosToProcess} more will be processed in subsequent updates`);
-    }
-  } catch (err) {
-    console.error('Error in processBrowsePage:', err);
-  }
-}
-
-// Process video on watch page
+// Process video on watch page (keep existing logic for now)
 function processWatchPage(): void {
   const watchPage = document.querySelector(config.selectors.watchPageVideo);
   
@@ -266,103 +466,6 @@ function processWatchPage(): void {
   } catch (err) {
     console.error('Error processing watch page:', err);
   }
-}
-
-// Inject button to video on browse pages
-function injectButtonToBrowseVideo(videoElement: Element): void {
-  // Extract only the video ID
-  const videoId = extractVideoId(videoElement);
-  
-  if (!videoId) {
-    console.warn('Could not extract video ID from element');
-    return;
-  }
-  
-  // Check if this is a playlist item or a playlist - if so, don't inject button
-  const isPlaylist = 
-    videoElement.querySelector('[href*="list="]') !== null || 
-    videoElement.closest('[data-list-item-id]') !== null || 
-    videoElement.closest('[data-playlist-id]') !== null ||
-    videoElement.querySelector('[playlist-id]') !== null ||
-    videoElement.querySelector('.ytd-playlist-panel-renderer') !== null ||
-    videoElement.querySelector('[data-is-playlist="true"]') !== null ||
-    videoElement.closest('ytd-playlist-video-renderer') !== null ||
-    videoElement.closest('ytd-playlist-panel-video-renderer') !== null;
-  
-  if (isPlaylist) {
-    console.log('Skipping button injection for playlist item');
-    return;
-  }
-  
-  // Check if this is a Shorts video - if so, skip for now until we have a more consistent solution
-  const isShort = 
-    videoElement.closest('ytd-reel-item-renderer') !== null ||
-    videoElement.closest('ytd-shorts') !== null ||
-    videoElement.closest('[is-short]') !== null ||
-    videoElement.closest('[data-is-short]') !== null ||
-    videoElement.querySelector('.shortsLockupViewModelHostOutsideMetadata') !== null ||
-    videoElement.querySelector('[class*="shorts"]') !== null ||
-    videoElement.querySelector('[id*="shorts"]') !== null ||
-    videoElement.querySelector('#shorts-container') !== null;
-  
-  if (isShort) {
-    console.log('Skipping button injection for Shorts video - will be implemented in next phase');
-    return;
-  }
-  
-  // Create button element
-  const button = createSmartPlaylistButton();
-  
-  // Add custom class for browse page
-  button.classList.add('ytp-smart-playlist-browse-button');
-  
-  // Add click event handler
-  button.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    handleSmartPlaylistButtonClick(videoId);
-  });
-  
-  // Create a container for our button
-  const buttonContainer = document.createElement('div');
-  buttonContainer.className = 'ytp-smart-playlist-thumbnail-overlay';
-  buttonContainer.appendChild(button);
-  
-  // For regular videos, try to find the metadata container first
-  const metaContainer = videoElement.querySelector('#meta, #details, ytd-video-meta-block, .metadata, .details');
-  if (metaContainer) {
-    // Make the container absolute positioned relative to the meta container
-    buttonContainer.classList.add('meta-overlay');
-    metaContainer.appendChild(buttonContainer);
-    console.log('Added button to video metadata container');
-    return;
-  }
-  
-  // If no meta container is found, look for dismissible
-  const dismissibleContainer = videoElement.querySelector('#dismissible');
-  if (dismissibleContainer) {
-    buttonContainer.classList.add('dismissible-overlay');
-    dismissibleContainer.appendChild(buttonContainer);
-    console.log('Added button to dismissible container');
-    return;
-  }
-  
-  // Fallback to the old method if we couldn't find better containers
-  const thumbnailWrapper = videoElement.querySelector('#thumbnail-container, #thumbnail, ytd-thumbnail, .ytd-thumbnail');
-  if (thumbnailWrapper) {
-    // Use absolute positioning, but ensure it's outside clickable area
-    buttonContainer.classList.add('thumbnail-outside-overlay');
-    // Force position: relative on thumbnail to ensure our container is positioned correctly
-    (thumbnailWrapper as HTMLElement).style.position = 'relative';
-    thumbnailWrapper.appendChild(buttonContainer);
-    console.log('Added button to thumbnail (fallback)');
-    return;
-  }
-  
-  // Last resort fallback
-  const menuContainer = findOrCreateMenuContainer(videoElement);
-  menuContainer.appendChild(button);
-  console.log('Used last resort fallback for browse page button');
 }
 
 // Inject button to video on watch page
@@ -697,42 +800,6 @@ function createSmartPlaylistButton(): HTMLButtonElement {
   return button;
 }
 
-// Find or create menu container for the button
-function findOrCreateMenuContainer(videoElement: Element): Element {
-  // Try to find existing menu
-  let menuContainer = videoElement.querySelector('.ytd-menu-renderer, ytd-menu-renderer');
-  
-  // If not found, create a new container
-  if (!menuContainer) {
-    menuContainer = document.createElement('div');
-    menuContainer.className = 'ytp-smart-playlist-container';
-    
-    // Find a good place to insert it
-    const thumbnail = videoElement.querySelector('#thumbnail');
-    if (thumbnail) {
-      // Force position: relative on thumbnail to ensure our container is positioned correctly
-      (thumbnail as HTMLElement).style.position = 'relative';
-      thumbnail.appendChild(menuContainer);
-    } else {
-      // Alternative insertion point if thumbnail not found
-      const videoInfo = videoElement.querySelector('.metadata, #meta, ytd-video-meta-block');
-      if (videoInfo) {
-        videoInfo.appendChild(menuContainer);
-      } else {
-        // Last resort - just append to the video element itself
-        videoElement.appendChild(menuContainer);
-      }
-    }
-    
-    // Add a debug message to ensure it's being created
-    console.log('Created new menu container for button');
-  } else {
-    console.log('Found existing menu container');
-  }
-  
-  return menuContainer;
-}
-
 // Handle button click
 function handleSmartPlaylistButtonClick(videoId: string): void {
   console.log('Smart Playlist button clicked for video ID:', videoId);
@@ -1004,35 +1071,63 @@ function setupNavigationListener(): void {
       lastUrl = currentUrl;
       lastPathname = currentPathname;
       
+      // Clean up hover state
+      if (hoverTimeout) {
+        clearTimeout(hoverTimeout);
+        hoverTimeout = null;
+      }
+      currentHoveredVideoContainer = null;
+      currentHoveredButton = null;
+      
       // Clean up any open modals
       removeModal();
       
       // Remove existing watch page buttons
       removeExistingButtons();
       
-      // Reset processed flags for all videos to allow reprocessing
-      document.querySelectorAll('[data-smart-playlist-processed="true"]').forEach((el) => {
-        (el as HTMLElement).dataset.smartPlaylistProcessed = 'false';
-      });
+      // Remove all hover buttons
+      const hoverButtons = document.querySelectorAll('.ytp-smart-playlist-hover-wrapper');
+      hoverButtons.forEach(button => button.remove());
       
-      // Process videos on the new page after delay, with multiple retries
-      const retryTimes = [100, 500, 1000, 2000, 3000];
-      retryTimes.forEach(delay => {
-        setTimeout(() => {
-          if (document.location.href === currentUrl) {
-            processExistingVideos();
-          }
-        }, delay);
-      });
+      // Handle watch page if navigated to it
+      if (currentPathname === '/watch') {
+        // Process watch page after delay, with multiple retries
+        const retryTimes = [100, 500, 1000, 2000, 3000];
+        retryTimes.forEach(delay => {
+          setTimeout(() => {
+            if (document.location.href === currentUrl && document.location.pathname === '/watch') {
+              processWatchPage();
+            }
+          }, delay);
+        });
+      }
     }
   }, 500);
   
   // Also listen for YouTube's custom navigation events
   document.addEventListener('yt-navigate-finish', () => {
     console.log('YouTube navigation event detected');
+    
+    // Clean up hover state
+    if (hoverTimeout) {
+      clearTimeout(hoverTimeout);
+      hoverTimeout = null;
+    }
+    currentHoveredVideoContainer = null;
+    currentHoveredButton = null;
+    
+    // Remove buttons
     removeExistingButtons();
-    setTimeout(processExistingVideos, 100);
-    setTimeout(processExistingVideos, 500);
+    
+    // Remove all hover buttons
+    const hoverButtons = document.querySelectorAll('.ytp-smart-playlist-hover-wrapper');
+    hoverButtons.forEach(button => button.remove());
+    
+    // Handle watch page if needed
+    if (document.location.pathname === '/watch') {
+      setTimeout(() => processWatchPage(), 100);
+      setTimeout(() => processWatchPage(), 500);
+    }
   });
   
   // Clean up the interval when the page unloads
@@ -1353,68 +1448,6 @@ function createPlaylist(videoData: VideoData, playlistName: string): void {
   } catch (err) {
     console.error('Failed to send message to background script:', err);
     showNotification('Error contacting extension. Please try again.');
-  }
-}
-
-// Setup retry for processing videos
-function setupProcessingRetry(): void {
-  // Set up more aggressive retries for watch page buttons
-  if (document.location.pathname === '/watch') {
-    // Try multiple times with increasing delays
-    const retryTimes = [1000, 3000, 5000];
-    
-    retryTimes.forEach(delay => {
-      setTimeout(() => {
-        // Only process if we're still on a watch page
-        if (document.location.pathname === '/watch') {
-          const watchPage = document.querySelector(config.selectors.watchPageVideo);
-          const existingFixedButton = document.getElementById('yt-smart-playlist-fixed-button');
-          const existingTitleButton = document.getElementById('yt-smart-playlist-title-button');
-          
-          // Only create a new button if no buttons exist and the watch page element exists
-          if (watchPage && !existingFixedButton && !existingTitleButton) {
-            console.log(`Retrying full watch page button insertion after ${delay}ms`);
-            
-            // The DOM might have changed during SPA navigation, so re-process
-            const aboveTheFold = document.querySelector('#above-the-fold');
-            const isAboveTheFoldReady = aboveTheFold && aboveTheFold.querySelector('#title');
-            
-            // If the above-the-fold section is ready, we can safely process
-            if (isAboveTheFoldReady) {
-              processWatchPage();
-            } else {
-              console.log('Above-the-fold section not ready yet, will retry later');
-            }
-          } else if (existingFixedButton) {
-            // If fixed button exists, make sure it's positioned correctly
-            positionWatchPageButton();
-          }
-        }
-      }, delay);
-    });
-    
-    // Additionally, set up a DOM observer specifically for the above-the-fold element
-    // This helps when YouTube dynamically loads content after initial page render
-    const bodyObserver = new MutationObserver(throttle(() => {
-      if (document.location.pathname === '/watch') {
-        const aboveTheFold = document.querySelector('#above-the-fold');
-        
-        // If above-the-fold appears and we don't have any buttons yet
-        if (aboveTheFold && 
-            !document.getElementById('yt-smart-playlist-fixed-button') && 
-            !document.getElementById('yt-smart-playlist-title-button')) {
-          console.log('Above-the-fold section detected by observer, processing watch page');
-          processWatchPage();
-          bodyObserver.disconnect(); // No need to keep observing once we've found it
-        }
-      }
-    }, 500));
-    
-    // Start observing the body for changes that might add the above-the-fold section
-    bodyObserver.observe(document.body, { 
-      childList: true, 
-      subtree: true 
-    });
   }
 }
 

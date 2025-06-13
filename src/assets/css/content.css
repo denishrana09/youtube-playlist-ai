@@ -923,4 +923,102 @@ html[darker-dark-theme] .ytp-smart-playlist-login-btn:hover,
     opacity: 1;
     transform: translate(-50%, 0);
   }
-} 
+}
+
+/* New hover-based button system */
+.ytp-smart-playlist-hover-wrapper {
+  position: absolute;
+  top: 8px;
+  right: 48px; /* Moved left to avoid three dots menu */
+  z-index: 100;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: all 0.2s ease;
+  pointer-events: none;
+}
+
+/* Show button only on metadata/title area hover, not whole video */
+ytd-rich-item-renderer #meta:hover .ytp-smart-playlist-hover-wrapper,
+ytd-rich-item-renderer #details:hover .ytp-smart-playlist-hover-wrapper,
+ytd-rich-item-renderer .ytd-video-meta-block:hover .ytp-smart-playlist-hover-wrapper,
+ytd-grid-video-renderer #meta:hover .ytp-smart-playlist-hover-wrapper,
+ytd-grid-video-renderer #details:hover .ytp-smart-playlist-hover-wrapper,
+ytd-grid-video-renderer .ytd-video-meta-block:hover .ytp-smart-playlist-hover-wrapper,
+ytd-compact-video-renderer #meta:hover .ytp-smart-playlist-hover-wrapper,
+ytd-compact-video-renderer #details:hover .ytp-smart-playlist-hover-wrapper,
+ytd-video-renderer #meta:hover .ytp-smart-playlist-hover-wrapper,
+ytd-video-renderer #details:hover .ytp-smart-playlist-hover-wrapper {
+  opacity: 1;
+  transform: scale(1);
+  pointer-events: auto;
+}
+
+/* Hover button styling */
+.ytp-smart-playlist-hover-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  background-color: rgba(79, 70, 229, 0.95);
+  color: white;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+  transition: all 0.2s ease;
+}
+
+.ytp-smart-playlist-hover-button:hover {
+  background-color: #4338ca;
+  transform: scale(1.1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.ytp-smart-playlist-hover-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* Dark mode support */
+html[dark] .ytp-smart-playlist-hover-button {
+  background-color: rgba(79, 70, 229, 0.95);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+
+html[dark] .ytp-smart-playlist-hover-button:hover {
+  background-color: #4338ca;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6);
+}
+
+/* Responsive design */
+@media screen and (max-width: 768px) {
+  .ytp-smart-playlist-hover-button {
+    width: 28px;
+    height: 28px;
+  }
+  
+  .ytp-smart-playlist-hover-button svg {
+    width: 16px;
+    height: 16px;
+  }
+  
+  .ytp-smart-playlist-hover-wrapper {
+    top: 6px;
+    right: 12px;
+  }
+}
+
+/* Ensure buttons don't show on playlist items or shorts */
+[data-is-playlist="true"] .ytp-smart-playlist-hover-wrapper,
+[playlist-id] .ytp-smart-playlist-hover-wrapper,
+ytd-playlist-video-renderer .ytp-smart-playlist-hover-wrapper,
+ytd-playlist-panel-video-renderer .ytp-smart-playlist-hover-wrapper,
+ytd-reel-item-renderer .ytp-smart-playlist-hover-wrapper,
+ytd-shorts .ytp-smart-playlist-hover-wrapper {
+  display: none !important;
+}
+
+/* Legacy button styles - keeping for watch page */ 
