@@ -52,9 +52,6 @@ export default defineConfig(({ mode }) => {
       }),
       transformManifest(),
     ],
-    server: {
-      open: '/popup-local.html',
-    },
     build: {
       rollupOptions: {
         input: {

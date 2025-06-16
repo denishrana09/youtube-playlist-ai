@@ -12,11 +12,14 @@ A browser extension that uses AI to categorize YouTube videos into appropriate p
 
 ## Todo
 
-- [ ] in "Create New Playlist", horizontal scrollbar visible
-- [ ] in "Add to Playlist", border top visible even if suggsted playlist empty
+- [ ] Remove "Add to Playlist" button from Playlists page
+- [ ] Fix button placement for different pages like videos, playlists, home feed, search, side suggestions, channel videos, channel home page
 - [ ] styling file with global color codes to change color anytime easily
-- [ ] check popup-local, options-local
+- [ ] integrate openAI key for testing
 - [ ] options page to same dark theme
+- [ ] landing page
+- [ ] deploy to chrome web store
+- [ ] deployment
 
 ## Installation
 
@@ -104,6 +107,14 @@ youtube-smart-playlist/
 ├── manifest.json         # Extension manifest
 └── vite.config.ts        # Build configuration
 ```
+
+### Extension Files
+These are the Chrome extension files:
+- `popup.html` & `options.html` - The extension popup and options pages
+- `src/popup.tsx` & `src/options.tsx` - Entry points for the extension
+- `src/chrome-extension/popup/index.tsx` & `src/chrome-extension/options/index.tsx` - The actual components
+- `src/background.ts` - Extension background script
+- `src/content-script.ts` - Content script injected into YouTube pages
 
 ### Commands
 

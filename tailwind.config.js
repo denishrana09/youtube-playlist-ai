@@ -3,8 +3,6 @@ export default {
   content: [
     './popup.html',
     './options.html',
-    './popup-local.html',
-    './options-local.html',
     './src/**/*.{js,ts,jsx,tsx}'
   ],
   theme: {
