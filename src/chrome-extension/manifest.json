@@ -24,11 +24,7 @@
       "css": ["content.css"]
     }
   ],
-  "permissions": [
-    "storage", 
-    "identity",
-    "identity.email"
-  ],
+  "permissions": ["storage", "identity", "identity.email"],
   "host_permissions": [
     "https://www.youtube.com/*",
     "https://youtube.googleapis.com/*",
@@ -42,4 +38,4 @@
     "client_secret": "__CLIENT_SECRET__",
     "scopes": ["https://www.googleapis.com/auth/youtube.force-ssl"]
   }
-} 
+}

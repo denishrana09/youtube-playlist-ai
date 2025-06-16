@@ -12,6 +12,7 @@ This guide will walk you through the process of setting up OAuth authentication 
 ## Prerequisites
 
 Before you begin, you need:
+
 - A Google account
 - Chrome browser with the extension installed
 
@@ -55,16 +56,19 @@ Before you begin, you need:
 ## Troubleshooting
 
 ### "Authentication Required" Error
+
 - Make sure you've entered the correct Client ID in the extension options
 - Try clicking "Login to YouTube" again in the extension options
 - Ensure you've enabled the YouTube Data API in your Google Cloud project
 
 ### "Invalid Client ID" Error
+
 - Double-check that you've copied the Client ID correctly
 - Make sure you've selected "Chrome Extension" as the application type
 - Verify that you've entered the correct extension ID in the OAuth configuration
 
 ### "Permission Denied" Error
+
 - Make sure you've granted the necessary permissions during authentication
 - Check that your Google Cloud project has the YouTube Data API enabled
 - Verify that your Google account has access to YouTube
@@ -75,4 +79,4 @@ Before you begin, you need:
 - [YouTube Data API Documentation](https://developers.google.com/youtube/v3)
 - [Chrome Extension Documentation](https://developer.chrome.com/docs/extensions)
 
-For additional help, please file an issue on our GitHub repository. 
+For additional help, please file an issue on our GitHub repository.

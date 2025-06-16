@@ -7,9 +7,9 @@ interface AuthContextType {
   availableChannels: ChannelInfo[];
   isLoading: boolean;
   error: string | null;
-  login: () => Promise<{success: boolean, message?: string, channels?: ChannelInfo[]}>;
-  logout: () => Promise<{success: boolean, message?: string}>;
-  selectChannel: (channelId: string) => Promise<{success: boolean, message?: string}>;
+  login: () => Promise<{ success: boolean; message?: string; channels?: ChannelInfo[] }>;
+  logout: () => Promise<{ success: boolean; message?: string }>;
+  selectChannel: (channelId: string) => Promise<{ success: boolean; message?: string }>;
   refreshAuthStatus: () => Promise<void>;
 }
 
@@ -38,15 +38,15 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     try {
       setIsLoading(true);
       setError(null);
-      
+
       const response: AuthStatusResponse = await new Promise((resolve) => {
         chrome.runtime.sendMessage({ action: 'getAuthStatus' }, resolve);
       });
-      
+
       setIsAuthenticated(response.isAuthenticated);
       setCurrentChannel(response.currentChannel || null);
       setAvailableChannels(response.availableChannels || []);
-      
+
       if (response.error) {
         setError(response.error);
       }
@@ -62,28 +62,35 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     refreshAuthStatus();
   }, []);
 
-  const login = async (): Promise<{success: boolean, message?: string, channels?: ChannelInfo[]}> => {
+  const login = async (): Promise<{
+    success: boolean;
+    message?: string;
+    channels?: ChannelInfo[];
+  }> => {
     try {
       setIsLoading(true);
       setError(null);
-      
-      const response = await new Promise<{success: boolean, message?: string, channels?: ChannelInfo[], error?: string}>(
-        (resolve) => {
-          chrome.runtime.sendMessage({ action: 'login' }, resolve);
-        }
-      );
-      
+
+      const response = await new Promise<{
+        success: boolean;
+        message?: string;
+        channels?: ChannelInfo[];
+        error?: string;
+      }>((resolve) => {
+        chrome.runtime.sendMessage({ action: 'login' }, resolve);
+      });
+
       if (response.success) {
         // If channels are returned, we need channel selection
         if (response.channels && response.channels.length > 0) {
           setAvailableChannels(response.channels);
-          return { 
-            success: true, 
+          return {
+            success: true,
             message: 'Please select a channel',
-            channels: response.channels
+            channels: response.channels,
           };
         }
-        
+
         // Otherwise refresh auth status to get the selected channel
         await refreshAuthStatus();
         return { success: true, message: response.message || 'Login successful' };
@@ -100,17 +107,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const logout = async (): Promise<{success: boolean, message?: string}> => {
+  const logout = async (): Promise<{ success: boolean; message?: string }> => {
     try {
       setIsLoading(true);
       setError(null);
-      
-      const response = await new Promise<{success: boolean, message?: string, error?: string}>(
+
+      const response = await new Promise<{ success: boolean; message?: string; error?: string }>(
         (resolve) => {
           chrome.runtime.sendMessage({ action: 'logout' }, resolve);
         }
       );
-      
+
       if (response.success) {
         setIsAuthenticated(false);
         setCurrentChannel(null);
@@ -128,17 +135,19 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const selectChannel = async (channelId: string): Promise<{success: boolean, message?: string}> => {
+  const selectChannel = async (
+    channelId: string
+  ): Promise<{ success: boolean; message?: string }> => {
     try {
       setIsLoading(true);
       setError(null);
-      
-      const response = await new Promise<{success: boolean, message?: string, error?: string}>(
+
+      const response = await new Promise<{ success: boolean; message?: string; error?: string }>(
         (resolve) => {
           chrome.runtime.sendMessage({ action: 'selectChannel', channelId }, resolve);
         }
       );
-      
+
       if (response.success) {
         // Refresh auth status to get the selected channel
         await refreshAuthStatus();
@@ -165,10 +174,10 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     login,
     logout,
     selectChannel,
-    refreshAuthStatus
+    refreshAuthStatus,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-export default AuthProvider; 
+export default AuthProvider;

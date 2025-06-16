@@ -3,27 +3,20 @@ import { useAuth } from './AuthProvider';
 import ChannelSelector from './ChannelSelector';
 
 const AuthStatus: React.FC = () => {
-  const { 
-    isAuthenticated, 
-    currentChannel, 
-    availableChannels,
-    isLoading, 
-    error, 
-    login, 
-    logout 
-  } = useAuth();
-  
+  const { isAuthenticated, currentChannel, availableChannels, isLoading, error, login, logout } =
+    useAuth();
+
   const [showChannelSelector, setShowChannelSelector] = useState(false);
   const [loginInProgress, setLoginInProgress] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  
+
   const handleLogin = async () => {
     setLoginInProgress(true);
     setStatusMessage(null);
-    
+
     try {
       const result = await login();
-      
+
       if (result.success) {
         if (result.channels && result.channels.length > 0) {
           setShowChannelSelector(true);
@@ -40,10 +33,10 @@ const AuthStatus: React.FC = () => {
       setLoginInProgress(false);
     }
   };
-  
+
   const handleLogout = async () => {
     setStatusMessage(null);
-    
+
     try {
       const result = await logout();
       setStatusMessage(result.message || 'Logout successful');
@@ -51,12 +44,12 @@ const AuthStatus: React.FC = () => {
       setStatusMessage('Logout failed: ' + (err instanceof Error ? err.message : String(err)));
     }
   };
-  
+
   const handleChannelSelected = () => {
     setShowChannelSelector(false);
     setStatusMessage('Channel selected successfully');
   };
-  
+
   // Loading state
   if (isLoading && !loginInProgress) {
     return (
@@ -65,12 +58,12 @@ const AuthStatus: React.FC = () => {
       </div>
     );
   }
-  
+
   // Channel selector
   if (showChannelSelector) {
     return <ChannelSelector onChannelSelected={handleChannelSelected} />;
   }
-  
+
   return (
     <div className="p-4">
       {error && (
@@ -78,13 +71,13 @@ const AuthStatus: React.FC = () => {
           {error}
         </div>
       )}
-      
+
       {statusMessage && (
         <div className="bg-blue-100 border border-blue-400 text-blue-700 p-2 mb-4 rounded">
           {statusMessage}
         </div>
       )}
-      
+
       <div className="flex flex-col items-center">
         {isAuthenticated ? (
           <>
@@ -94,7 +87,7 @@ const AuthStatus: React.FC = () => {
                 <div className="text-gray-600">Channel: {currentChannel.title}</div>
               )}
             </div>
-            
+
             {availableChannels.length > 1 && (
               <button
                 onClick={() => setShowChannelSelector(true)}
@@ -103,7 +96,7 @@ const AuthStatus: React.FC = () => {
                 Switch Channel
               </button>
             )}
-            
+
             <button
               onClick={handleLogout}
               className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600"
@@ -126,4 +119,4 @@ const AuthStatus: React.FC = () => {
   );
 };
 
-export default AuthStatus; 
+export default AuthStatus;

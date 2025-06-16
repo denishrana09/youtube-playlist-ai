@@ -30,7 +30,7 @@ export const Popup = () => {
       } else {
         setStatus('Login failed: ' + (response.error || 'Unknown error'));
       }
-      
+
       setTimeout(() => {
         setStatus('');
       }, 3000);
@@ -46,7 +46,7 @@ export const Popup = () => {
       } else {
         setStatus('Logout failed: ' + (response.error || 'Unknown error'));
       }
-      
+
       setTimeout(() => {
         setStatus('');
       }, 3000);
@@ -60,17 +60,19 @@ export const Popup = () => {
   return (
     <div className="p-6 w-80">
       <h1 className="text-2xl font-bold mb-4">YouTube Smart Playlist</h1>
-      
+
       <div className="mb-4 p-4 bg-gray-100 rounded-lg">
         <div className="flex items-center justify-between mb-2">
           <span className="font-medium">Authentication Status:</span>
-          <span className={isLoggedIn ? "text-green-600 font-semibold" : "text-red-600 font-semibold"}>
-            {isLoggedIn ? "Logged In" : "Not Logged In"}
+          <span
+            className={isLoggedIn ? 'text-green-600 font-semibold' : 'text-red-600 font-semibold'}
+          >
+            {isLoggedIn ? 'Logged In' : 'Not Logged In'}
           </span>
         </div>
-        
+
         {isLoggedIn ? (
-          <button 
+          <button
             onClick={handleLogout}
             className="w-full bg-red-500 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
           >
@@ -83,7 +85,7 @@ export const Popup = () => {
                 Client ID not configured. Please set it in options.
               </div>
             )}
-            <button 
+            <button
               onClick={handleLogin}
               className="w-full bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded mb-2"
               disabled={!clientIdConfigured}
@@ -92,22 +94,22 @@ export const Popup = () => {
             </button>
           </div>
         )}
-        
-        {status && (
-          <div className="mt-2 text-sm text-center text-gray-700">{status}</div>
-        )}
+
+        {status && <div className="mt-2 text-sm text-center text-gray-700">{status}</div>}
       </div>
-      
+
       <div className="border-t pt-4">
-        <button 
+        <button
           onClick={openOptions}
           className="w-full bg-gray-200 hover:bg-gray-300 text-gray-800 font-medium py-2 px-4 rounded"
         >
           Open Settings
         </button>
-        
+
         <div className="mt-4 text-xs text-gray-500">
-          <p>Click the "Add to Smart Playlist" button on any YouTube video to organize it with AI.</p>
+          <p>
+            Click the "Add to Smart Playlist" button on any YouTube video to organize it with AI.
+          </p>
           <p className="mt-1">For help with setup, see the included documentation.</p>
         </div>
       </div>

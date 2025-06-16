@@ -6,7 +6,7 @@ import {
   checkAuthStatus as oauthCheckAuthStatus,
   logout as oauthLogout,
   BasicResponse,
-  AuthStatusResponse
+  AuthStatusResponse,
 } from './oauth';
 
 // Constants
@@ -152,7 +152,10 @@ interface PlaylistCreationResult {
 }
 
 // Function to make an authenticated API call to YouTube
-async function fetchWithAuth<T>(url: string, options: { method?: string; body?: Record<string, unknown> } = {}): Promise<T> {
+async function fetchWithAuth<T>(
+  url: string,
+  options: { method?: string; body?: Record<string, unknown> } = {}
+): Promise<T> {
   try {
     const token = await getFreshToken();
     if (!token) {
@@ -161,8 +164,8 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
 
     // Set up headers with OAuth token
     const headers = new Headers({
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
     });
 
     const fetchOptions: RequestInit = {
@@ -181,13 +184,13 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
     // Handle specific response codes
     if (!response.ok) {
       console.error(`API Error: ${response.status} ${response.statusText}`);
-      
+
       // Handle auth errors specifically
       if (response.status === 401) {
         console.log('Unauthorized - token may be invalid');
         throw new Error(`Authentication error (${response.status}). Please try the action again.`);
       }
-      
+
       let errorText = '';
       try {
         const errorData = await response.json();
@@ -195,7 +198,7 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
       } catch {
         errorText = response.statusText;
       }
-      
+
       throw new Error(`YouTube API error (${response.status}): ${errorText}`);
     }
 
@@ -204,7 +207,7 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
       return null as unknown as T;
     }
 
-    return await response.json() as T;
+    return (await response.json()) as T;
   } catch (error) {
     console.error('Error fetching with auth:', error);
     throw error;
@@ -214,7 +217,10 @@ async function fetchWithAuth<T>(url: string, options: { method?: string; body?: 
 // Initialize extension
 chrome.runtime.onInstalled.addListener(() => {
   console.log('YouTube Smart Playlist Organizer installed');
-  console.log('DEV_MODE:', DEV_MODE ? 'enabled (using dummy classification)' : 'disabled (using OpenAI)');
+  console.log(
+    'DEV_MODE:',
+    DEV_MODE ? 'enabled (using dummy classification)' : 'disabled (using OpenAI)'
+  );
 
   // Set default settings if not already set
   chrome.storage.sync.get(['openaiApiKey', 'defaultPlaylists'], (result) => {
@@ -258,23 +264,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'logout':
       handleLogout(sendResponse);
       return true; // Keep channel open for async response
-      
+
     case 'getUserPlaylists':
       handleGetUserPlaylists(sendResponse);
       return true; // Keep channel open for async response
-      
+
     case 'fetchVideoData':
       handleFetchVideoData(message.videoId, sendResponse);
       return true; // Keep channel open for async response
-      
+
     case 'classifyVideo':
       handleClassifyVideo(message.videoData, sendResponse);
       return true; // Keep channel open for async response
-      
+
     case 'createPlaylist':
       handleCreatePlaylist(message.playlistName, message.videoData, sendResponse);
       return true; // Keep channel open for async response
-      
+
     case 'addToPlaylist':
       handleAddToPlaylist(message.videoData, message.playlistId, sendResponse);
       return true; // Keep channel open for async response
@@ -294,15 +300,15 @@ async function getUserPlaylists(): Promise<Playlist[]> {
   try {
     const url = `${YOUTUBE_API_BASE_URL}/playlists?part=snippet&mine=true&maxResults=50`;
     const response = await fetchWithAuth<{ items: YouTubePlaylist[] }>(url);
-    
+
     if (!response.items) {
       return [];
     }
-    
+
     // Transform the response into our Playlist interface
-    return response.items.map(item => ({
+    return response.items.map((item) => ({
       id: item.id,
-      title: item.snippet.title
+      title: item.snippet.title,
     }));
   } catch (error) {
     console.error('Error fetching playlists:', error);
@@ -311,7 +317,10 @@ async function getUserPlaylists(): Promise<Playlist[]> {
 }
 
 // Function to add a video to a playlist
-async function addVideoToPlaylist(videoId: string, playlistId: string): Promise<PlaylistOperationResult> {
+async function addVideoToPlaylist(
+  videoId: string,
+  playlistId: string
+): Promise<PlaylistOperationResult> {
   try {
     const url = 'https://www.googleapis.com/youtube/v3/playlistItems?part=snippet';
     const body = {
@@ -319,17 +328,17 @@ async function addVideoToPlaylist(videoId: string, playlistId: string): Promise<
         playlistId: playlistId,
         resourceId: {
           kind: 'youtube#video',
-          videoId: videoId
-        }
-      }
+          videoId: videoId,
+        },
+      },
     };
 
     await fetchWithAuth(url, { method: 'POST', body });
-    
+
     return {
       success: true,
       playlistId,
-      videoId
+      videoId,
     };
   } catch (error) {
     console.error('Error adding video to playlist:', error);
@@ -337,7 +346,7 @@ async function addVideoToPlaylist(videoId: string, playlistId: string): Promise<
       success: false,
       error: error instanceof Error ? error.message : String(error),
       playlistId,
-      videoId
+      videoId,
     };
   }
 }
@@ -349,9 +358,9 @@ console.log('Background script loaded with OAuth support');
 export async function getPlaylistItems(playlistId: string): Promise<YouTubePlaylistItem[]> {
   try {
     const url = `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&playlistId=${playlistId}&maxResults=50`;
-    
-    const response = await fetchWithAuth<{items: YouTubePlaylistItem[]}>(url);
-    
+
+    const response = await fetchWithAuth<{ items: YouTubePlaylistItem[] }>(url);
+
     return response.items || [];
   } catch (error) {
     console.error('Error fetching playlist items:', error);
@@ -367,45 +376,45 @@ function handleGetAuthStatus(sendResponse: (response: AuthStatusResponse) => voi
 // Function to handle login requests
 function handleLogin(sendResponse: (response: BasicResponse) => void): void {
   console.log('Login request received');
-  
+
   completeAuthFlow()
-    .then(result => {
+    .then((result) => {
       if (result.success && result.channels && result.channels.length > 0) {
         // If there's only one channel, select it automatically
         if (result.channels.length === 1) {
           selectChannel(result.channels[0].id)
-            .then(success => {
-              sendResponse({ 
-                success, 
-                message: success ? 'Authentication successful' : 'Failed to select channel' 
+            .then((success) => {
+              sendResponse({
+                success,
+                message: success ? 'Authentication successful' : 'Failed to select channel',
               });
             })
-            .catch(error => {
-              sendResponse({ 
-                success: false, 
-                error: error instanceof Error ? error.message : String(error) 
+            .catch((error) => {
+              sendResponse({
+                success: false,
+                error: error instanceof Error ? error.message : String(error),
               });
             });
         } else {
           // For multiple channels, return success with channels list
-          sendResponse({ 
-            success: true, 
+          sendResponse({
+            success: true,
             channels: result.channels,
-            message: 'Please select a channel to continue'
+            message: 'Please select a channel to continue',
           });
         }
       } else {
-        sendResponse({ 
-          success: false, 
-          error: 'Could not retrieve YouTube channels'
+        sendResponse({
+          success: false,
+          error: 'Could not retrieve YouTube channels',
         });
       }
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Auth error during login:', error);
-      sendResponse({ 
-        success: false, 
-        error: error instanceof Error ? error.message : String(error) 
+      sendResponse({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
@@ -413,82 +422,91 @@ function handleLogin(sendResponse: (response: BasicResponse) => void): void {
 // Function to handle logout requests
 function handleLogout(sendResponse: (response: BasicResponse) => void): void {
   oauthLogout()
-    .then(success => {
-      sendResponse({ 
+    .then((success) => {
+      sendResponse({
         success,
-        message: success ? 'Logout successful' : 'Logout failed'
+        message: success ? 'Logout successful' : 'Logout failed',
       });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Logout error:', error);
-      sendResponse({ 
-        success: false, 
-        error: error instanceof Error ? error.message : String(error) 
+      sendResponse({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to handle channel selection
-function handleSelectChannel(channelId: string, sendResponse: (response: BasicResponse) => void): void {
+function handleSelectChannel(
+  channelId: string,
+  sendResponse: (response: BasicResponse) => void
+): void {
   selectChannel(channelId)
-    .then(success => {
-      sendResponse({ 
+    .then((success) => {
+      sendResponse({
         success,
-        message: success ? 'Channel selected successfully' : 'Failed to select channel'
+        message: success ? 'Channel selected successfully' : 'Failed to select channel',
       });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Channel selection error:', error);
-      sendResponse({ 
-        success: false, 
-        error: error instanceof Error ? error.message : String(error) 
+      sendResponse({
+        success: false,
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to fetch playlist items
-function handleFetchPlaylistItems(playlistId: string, sendResponse: (response: PlaylistItemsResponse) => void): void {
+function handleFetchPlaylistItems(
+  playlistId: string,
+  sendResponse: (response: PlaylistItemsResponse) => void
+): void {
   fetchPlaylistItems(playlistId)
-    .then(items => {
+    .then((items) => {
       sendResponse({ success: true, items });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error fetching playlist items:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to update playlist items
 function handleUpdatePlaylistItems(
-  playlistId: string, 
-  updates: { videoId: string; action: 'add' | 'remove' }[], 
+  playlistId: string,
+  updates: { videoId: string; action: 'add' | 'remove' }[],
   sendResponse: (response: PlaylistUpdateResponse) => void
 ): void {
-  Promise.all(updates.map(update => {
-    if (update.action === 'add') {
-      return addVideoToPlaylist(update.videoId, playlistId)
-        .then(result => result as PlaylistOperationResult);
-    } else {
-      // Implement removeVideoFromPlaylist if needed
-      return Promise.resolve({ 
-        success: false, 
-        error: 'Remove action not implemented',
-        videoId: update.videoId,
-        playlistId
-      } as PlaylistOperationResult);
-    }
-  }))
-    .then(results => {
+  Promise.all(
+    updates.map((update) => {
+      if (update.action === 'add') {
+        return addVideoToPlaylist(update.videoId, playlistId).then(
+          (result) => result as PlaylistOperationResult
+        );
+      } else {
+        // Implement removeVideoFromPlaylist if needed
+        return Promise.resolve({
+          success: false,
+          error: 'Remove action not implemented',
+          videoId: update.videoId,
+          playlistId,
+        } as PlaylistOperationResult);
+      }
+    })
+  )
+    .then((results) => {
       sendResponse({ success: true, results });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error updating playlist items:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
@@ -506,86 +524,124 @@ async function fetchPlaylistItems(playlistId: string): Promise<YouTubePlaylistIt
 }
 
 // Function to handle getting user playlists
-function handleGetUserPlaylists(sendResponse: (response: { success: boolean; playlists?: Playlist[]; error?: string }) => void): void {
+function handleGetUserPlaylists(
+  sendResponse: (response: { success: boolean; playlists?: Playlist[]; error?: string }) => void
+): void {
   getUserPlaylists()
-    .then(playlists => {
+    .then((playlists) => {
       sendResponse({ success: true, playlists });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error getting user playlists:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to handle video data fetching
-function handleFetchVideoData(videoId: string, sendResponse: (response: { success: boolean; videoData?: VideoData; error?: string }) => void): void {
+function handleFetchVideoData(
+  videoId: string,
+  sendResponse: (response: { success: boolean; videoData?: VideoData; error?: string }) => void
+): void {
   fetchVideoDetails(videoId)
-    .then(videoData => {
+    .then((videoData) => {
       sendResponse({ success: true, videoData });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error fetching video data:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to handle video classification
-function handleClassifyVideo(videoData: VideoData, sendResponse: (response: { success: boolean; suggestions?: PlaylistSuggestion; rawResponse?: string; error?: string }) => void): void {
-  console.log(`Classifying video in ${DEV_MODE ? 'DEV MODE' : 'PRODUCTION MODE'}:`, videoData.title);
-  
+function handleClassifyVideo(
+  videoData: VideoData,
+  sendResponse: (response: {
+    success: boolean;
+    suggestions?: PlaylistSuggestion;
+    rawResponse?: string;
+    error?: string;
+  }) => void
+): void {
+  console.log(
+    `Classifying video in ${DEV_MODE ? 'DEV MODE' : 'PRODUCTION MODE'}:`,
+    videoData.title
+  );
+
   classifyVideo(videoData)
-    .then(result => {
-      sendResponse({ success: true, suggestions: result.suggestions, rawResponse: result.rawResponse });
+    .then((result) => {
+      sendResponse({
+        success: true,
+        suggestions: result.suggestions,
+        rawResponse: result.rawResponse,
+      });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error classifying video:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to handle creating a playlist
-function handleCreatePlaylist(playlistName: string, videoData: VideoData, sendResponse: (response: { success: boolean; result?: PlaylistCreationResult; error?: string }) => void): void {
+function handleCreatePlaylist(
+  playlistName: string,
+  videoData: VideoData,
+  sendResponse: (response: {
+    success: boolean;
+    result?: PlaylistCreationResult;
+    error?: string;
+  }) => void
+): void {
   createPlaylist(playlistName)
-    .then(result => {
+    .then((result) => {
       // If successful, also add the video to the new playlist
       if (result && result.id) {
-        return addVideoToPlaylist(videoData.videoId, result.id)
-          .then(addResult => {
-            sendResponse({ success: true, result: { playlist: result, addResult } });
-          });
+        return addVideoToPlaylist(videoData.videoId, result.id).then((addResult) => {
+          sendResponse({ success: true, result: { playlist: result, addResult } });
+        });
       } else {
-        sendResponse({ success: true, result: { playlist: result, addResult: { success: false } } as PlaylistCreationResult });
+        sendResponse({
+          success: true,
+          result: { playlist: result, addResult: { success: false } } as PlaylistCreationResult,
+        });
       }
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error creating playlist:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
 
 // Function to handle adding to playlist
-function handleAddToPlaylist(videoData: VideoData, playlistId: string, sendResponse: (response: { success: boolean; result?: PlaylistOperationResult; error?: string }) => void): void {
+function handleAddToPlaylist(
+  videoData: VideoData,
+  playlistId: string,
+  sendResponse: (response: {
+    success: boolean;
+    result?: PlaylistOperationResult;
+    error?: string;
+  }) => void
+): void {
   addVideoToPlaylist(videoData.videoId, playlistId)
-    .then(result => {
+    .then((result) => {
       sendResponse({ success: true, result });
     })
-    .catch(error => {
+    .catch((error) => {
       console.error('Error adding to playlist:', error);
       sendResponse({
         success: false,
-        error: error instanceof Error ? error.message : String(error)
+        error: error instanceof Error ? error.message : String(error),
       });
     });
 }
@@ -818,22 +874,22 @@ function parseAISuggestions(aiResponse: string): PlaylistSuggestion {
 async function createPlaylist(title: string, description: string = ''): Promise<YouTubePlaylist> {
   try {
     const createUrl = `${YOUTUBE_API_BASE_URL}/playlists?part=snippet,status`;
-    
+
     const createBody = {
       snippet: {
         title: title,
-        description: description
+        description: description,
       },
       status: {
-        privacyStatus: 'private'
-      }
+        privacyStatus: 'private',
+      },
     };
-    
+
     const newPlaylist = await fetchWithAuth<YouTubePlaylist>(createUrl, {
       method: 'POST',
-      body: createBody
+      body: createBody,
     });
-    
+
     console.log('Created new playlist:', newPlaylist);
     return newPlaylist;
   } catch (error) {

@@ -26,16 +26,19 @@ A browser extension that uses AI to categorize YouTube videos into appropriate p
 ### Development Version
 
 1. Clone this repository:
+
    ```
    git clone https://github.com/yourusername/youtube-smart-playlist.git
    ```
 
 2. Install dependencies:
+
    ```
    npm install
    ```
 
 3. Build the extension:
+
    ```
    npm run build
    ```
@@ -109,7 +112,9 @@ youtube-smart-playlist/
 ```
 
 ### Extension Files
+
 These are the Chrome extension files:
+
 - `popup.html` & `options.html` - The extension popup and options pages
 - `src/popup.tsx` & `src/options.tsx` - Entry points for the extension
 - `src/chrome-extension/popup/index.tsx` & `src/chrome-extension/options/index.tsx` - The actual components

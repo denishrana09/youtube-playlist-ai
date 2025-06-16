@@ -31,21 +31,21 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
   suggestions,
   onClose,
   onAddToPlaylist,
-  onCreatePlaylist
+  onCreatePlaylist,
 }) => {
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [selectedPlaylist, setSelectedPlaylist] = useState<string>('');
   const [newPlaylistName, setNewPlaylistName] = useState<string>('');
   const [creatingPlaylist, setCreatingPlaylist] = useState<boolean>(false);
-  
+
   // Load playlists on mount
   useEffect(() => {
     // Request playlists from background script
     chrome.runtime.sendMessage({ action: 'getUserPlaylists' }, (response) => {
       if (response && response.success) {
         setPlaylists(response.playlists);
-        
+
         // If an existing playlist is suggested, select it by default
         if (suggestions.existingPlaylist) {
           const suggestedPlaylist = response.playlists.find(
@@ -63,7 +63,7 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
   // Handle adding to selected playlist
   const handleAddToPlaylist = () => {
     if (selectedPlaylist) {
-      const playlist = playlists.find(p => p.id === selectedPlaylist);
+      const playlist = playlists.find((p) => p.id === selectedPlaylist);
       if (playlist) {
         onAddToPlaylist(selectedPlaylist, playlist.title);
       }
@@ -99,7 +99,7 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
           <h3>Add to Playlist</h3>
           <p>{videoData.title}</p>
         </div>
-        
+
         {loading ? (
           <div className="ytp-smart-playlist-loading">Loading playlists...</div>
         ) : (
@@ -108,43 +108,51 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
               <>
                 <ul className="ytp-smart-playlist-list">
                   {playlists.map((playlist) => (
-                    <li 
-                      key={playlist.id} 
+                    <li
+                      key={playlist.id}
                       className={`ytp-smart-playlist-item ${
                         playlist.title === suggestions.existingPlaylist ? 'suggested' : ''
                       }`}
                       onClick={() => setSelectedPlaylist(playlist.id)}
                     >
                       <div className="ytp-smart-playlist-item-icon">
-                        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                        >
                           <path d="M21 15V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
                           <path d="M14 3v4a1 1 0 0 0 1 1h4"></path>
                           <path d="M17 21v-2a4 4 0 0 0-4-4H5"></path>
                           <path d="M7 11l2-2-2-2"></path>
                         </svg>
                       </div>
-                      
+
                       <div className="ytp-smart-playlist-item-details">
                         <div className="ytp-smart-playlist-item-title">{playlist.title}</div>
-                        <div className="ytp-smart-playlist-item-count">{playlist.itemCount} videos</div>
-                      </div>
-                      
-                      {playlist.title === suggestions.existingPlaylist && (
-                        <div className="ytp-smart-playlist-item-suggested-badge">
-                          Suggested
+                        <div className="ytp-smart-playlist-item-count">
+                          {playlist.itemCount} videos
                         </div>
+                      </div>
+
+                      {playlist.title === suggestions.existingPlaylist && (
+                        <div className="ytp-smart-playlist-item-suggested-badge">Suggested</div>
                       )}
                     </li>
                   ))}
                 </ul>
-                
+
                 {suggestions.newPlaylists.length > 0 && (
                   <div className="ytp-smart-playlist-suggestions">
                     <p>Or create a new playlist:</p>
                     <div className="ytp-smart-playlist-new-suggestions">
                       {suggestions.newPlaylists.map((name, index) => (
-                        <button 
-                          key={index} 
+                        <button
+                          key={index}
                           className="ytp-smart-playlist-suggestion-pill"
                           onClick={() => toggleCreatingPlaylist(name)}
                         >
@@ -154,19 +162,22 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
                     </div>
                   </div>
                 )}
-                
+
                 <div className="ytp-smart-playlist-modal-footer">
-                  <button onClick={onClose} className="ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel">
+                  <button
+                    onClick={onClose}
+                    className="ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel"
+                  >
                     Cancel
                   </button>
-                  <button 
-                    onClick={() => toggleCreatingPlaylist()} 
+                  <button
+                    onClick={() => toggleCreatingPlaylist()}
                     className="ytp-smart-playlist-btn ytp-smart-playlist-btn-create-new"
                   >
                     Create New
                   </button>
-                  <button 
-                    onClick={handleAddToPlaylist} 
+                  <button
+                    onClick={handleAddToPlaylist}
                     className="ytp-smart-playlist-btn ytp-smart-playlist-btn-add"
                     disabled={!selectedPlaylist}
                   >
@@ -189,13 +200,16 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
                     />
                   </div>
                 </div>
-                
+
                 <div className="ytp-smart-playlist-modal-footer">
-                  <button onClick={() => toggleCreatingPlaylist()} className="ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel">
+                  <button
+                    onClick={() => toggleCreatingPlaylist()}
+                    className="ytp-smart-playlist-btn ytp-smart-playlist-btn-cancel"
+                  >
                     Back
                   </button>
-                  <button 
-                    onClick={handleCreatePlaylist} 
+                  <button
+                    onClick={handleCreatePlaylist}
                     className="ytp-smart-playlist-btn ytp-smart-playlist-btn-create"
                     disabled={!newPlaylistName.trim()}
                   >
@@ -211,4 +225,4 @@ const PlaylistModal: React.FC<PlaylistModalProps> = ({
   );
 };
 
-export default PlaylistModal; 
+export default PlaylistModal;
