@@ -150,7 +150,7 @@ const Options = () => {
         <p>© 2025 YouTube Smart Playlist Organizer</p>
         <p>
           <a
-            href="https://github.com/yourusername/youtube-smart-playlist"
+            href="https://github.com/denishrana09/youtube-playlist-ai"
             target="_blank"
             rel="noreferrer"
             className="text-[#065fd4] no-underline hover:underline"

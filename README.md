@@ -28,7 +28,7 @@ A browser extension that uses AI to categorize YouTube videos into appropriate p
 1. Clone this repository:
 
    ```
-   git clone https://github.com/yourusername/youtube-smart-playlist.git
+   git clone https://github.com/denishrana09/youtube-playlist-ai.git
    ```
 
 2. Install dependencies:
