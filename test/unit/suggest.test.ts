@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildPrompt, parseAnswer, suggestPlaylist } from '../../src/background/suggest.ts';
-import { installFakes } from './fakes.ts';
+import { buildPrompt, MODELS, parseAnswer, suggestPlaylist } from '../../src/background/suggest.ts';
+import { installFakes, storage } from './fakes.ts';
 
 const playlists = [
   { id: 'A', title: 'Databases', itemCount: 1 },
@@ -38,7 +38,32 @@ test('no match, or a number that does not exist, falls back to new names', () =>
   }
 });
 
-test('an OpenAI error is passed on', async () => {
-  installFakes(() => ({ status: 401, body: { error: { message: 'Incorrect API key' } } }));
-  await assert.rejects(suggestPlaylist(video, playlists, 'bad'), /Incorrect API key/);
+test('an answer that is not the agreed JSON gets a clear message', () => {
+  for (const answer of ['Databases', '{"playlistNumber":null}']) {
+    assert.throws(() => parseAnswer(answer, playlists), /could not be read/);
+  }
 });
+
+test('only free models are asked, so a suggestion can never cost money', async () => {
+  const content = '{"playlistNumber":1,"newPlaylistNames":[]}';
+  const sent = installFakes(() => ({ body: { choices: [{ message: { content } }] } }));
+  storage.openRouterKey = 'key';
+  assert.equal((await suggestPlaylist(video, playlists)).playlistId, 'A');
+  const request = JSON.parse(sent[0]!.body);
+  assert.deepEqual(request.models, MODELS);
+  assert.equal(request.model, undefined);
+  assert.ok(MODELS.every((model) => model.endsWith(':free') || model === 'openrouter/free'));
+});
+
+const failures: [name: string, status: number, body: object, expected: RegExp][] = [
+  ['a used-up free limit', 429, {}, /busy, or today's free requests are used up/],
+  ['a wrong key', 401, { error: { message: 'User not found' } }, /User not found/],
+  ['an error inside a successful reply', 200, { error: { message: 'Overloaded' } }, /Overloaded/],
+];
+for (const [name, status, body, expected] of failures) {
+  test(`${name} is explained`, async () => {
+    installFakes(() => ({ status, body }));
+    storage.openRouterKey = 'key';
+    await assert.rejects(suggestPlaylist(video, playlists), expected);
+  });
+}

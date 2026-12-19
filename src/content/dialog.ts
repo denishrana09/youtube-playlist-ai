@@ -1,5 +1,5 @@
 // The "Add to a playlist" dialog. It lives in a shadow root, so YouTube's styles cannot leak in.
-import { send, SignedOutError, type VideoOptions } from '../messages.ts';
+import { send, SignedOutError, type Playlist, type VideoOptions } from '../messages.ts';
 import styles from './dialog.css';
 import { el } from './dom.ts';
 
@@ -63,39 +63,28 @@ export function openDialog(videoId: string): void {
     setTimeout(() => dialog.close(), 1500);
   }
 
-  function showOptions({ video, playlists, suggestion, suggestionNote }: VideoOptions): void {
-    const suggested = playlists.find((playlist) => playlist.id === suggestion?.playlistId);
-    const ordered = suggested
-      ? [suggested, ...playlists.filter((playlist) => playlist !== suggested)]
-      : playlists;
+  function playlistButton(playlist: Playlist): HTMLButtonElement {
+    const button = el(
+      'button',
+      { className: 'playlist' },
+      el('span', { className: 'title' }, playlist.title),
+      el('span', { className: 'count' }, String(playlist.itemCount))
+    );
+    button.addEventListener('click', () =>
+      run(`Adding to "${playlist.title}"…`, async () => {
+        await send('addToPlaylist', { videoId, playlistId: playlist.id });
+        finish(`Added to "${playlist.title}".`);
+      })
+    );
+    return button;
+  }
 
-    const list = el('ul');
-    for (const playlist of ordered) {
-      const button = el(
-        'button',
-        {},
-        el('span', { className: 'title' }, playlist.title),
-        el('span', { className: 'count' }, String(playlist.itemCount))
-      );
-      if (playlist === suggested) {
-        button.classList.add('suggested');
-        button.append(el('span', { className: 'badge' }, 'Suggested'));
-      }
-      button.addEventListener('click', () =>
-        run(`Adding to "${playlist.title}"…`, async () => {
-          await send('addToPlaylist', { videoId, playlistId: playlist.id });
-          finish(`Added to "${playlist.title}".`);
-        })
-      );
-      list.append(el('li', {}, button));
-    }
-
+  function showOptions({ video, playlists }: VideoOptions): void {
     const name = el('input', {
       placeholder: 'New playlist name',
       ariaLabel: 'New playlist name',
       required: true,
       maxLength: 150,
-      value: suggestion?.newPlaylistNames[0] ?? '',
     });
     const form = el('form', {}, name, el('button', { className: 'primary' }, 'Create and add'));
     form.addEventListener('submit', (event) => {
@@ -108,8 +97,28 @@ export function openDialog(videoId: string): void {
       });
     });
 
-    body.replaceChildren(el('p', { className: 'video' }, video.title), list, form);
-    status.textContent = suggestionNote ?? '';
+    // The suggestion gets its own reserved place, so the list never moves under the mouse.
+    const suggestion = el('div', { className: 'suggestion' }, 'Finding the best match…');
+    const list = el('ul', {}, ...playlists.map((item) => el('li', {}, playlistButton(item))));
+    body.replaceChildren(el('p', { className: 'video' }, video.title), suggestion, list, form);
+    status.textContent = '';
+
+    send('suggest', { video, playlists }).then(
+      ({ playlistId, newPlaylistNames }) => {
+        const match = playlists.find((playlist) => playlist.id === playlistId);
+        if (match) {
+          const button = playlistButton(match);
+          button.append(el('span', { className: 'badge' }, 'Suggested'));
+          suggestion.replaceChildren(button);
+        } else {
+          suggestion.textContent = 'None of your playlists fits. You could create a new one.';
+          name.value ||= newPlaylistNames[0] ?? '';
+        }
+      },
+      (error: Error) => {
+        suggestion.textContent = error.message;
+      }
+    );
   }
 
   dialog.showModal();

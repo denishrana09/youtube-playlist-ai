@@ -13,6 +13,14 @@ const PAGE = `<!doctype html><html><body>
   <script>window.keys = 0; document.addEventListener('keydown', () => window.keys++);</script>
 </body></html>`;
 
+/** Settings of the fake APIs, kept inside the extension's background worker. */
+interface FakeWorld {
+  writes: string[];
+  failWrites: boolean;
+  /** What the AI replies, or null to never reply. */
+  aiAnswer: string | null;
+}
+
 let browser: ExtensionBrowser;
 let page: Page;
 
@@ -29,7 +37,7 @@ beforeEach(async () => {
   await browser.worker.evaluate(async () => {
     await chrome.storage.local.clear();
     await chrome.storage.local.set({
-      openaiApiKey: 'test-key',
+      openRouterKey: 'test-key',
       session: {
         accessToken: 'token',
         refreshToken: 'refresh',
@@ -37,15 +45,16 @@ beforeEach(async () => {
         channel: { id: 'UC1', title: 'Test Channel' },
       },
     });
-    const world = globalThis as unknown as { writes: string[]; failWrites: boolean };
+    const world = globalThis as unknown as FakeWorld;
+    world.aiAnswer = '{"playlistNumber":2,"newPlaylistNames":[]}';
     world.writes = [];
     world.failWrites = false;
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
-      if (url.hostname === 'api.openai.com') {
-        const content = '{"playlistNumber":2,"newPlaylistNames":[]}';
-        return reply({ choices: [{ message: { content } }] });
+      if (url.hostname === 'openrouter.ai') {
+        if (world.aiAnswer === null) return new Promise(() => {});
+        return reply({ choices: [{ message: { content: world.aiAnswer } }] });
       }
       if (init?.method === 'POST') {
         world.writes.push(`${url.pathname.split('/').pop()} ${init.body}`);
@@ -67,18 +76,17 @@ beforeEach(async () => {
   await page.goto('https://www.youtube.com/watch?v=main');
 });
 
-const writes = () =>
-  browser.worker.evaluate(() => (globalThis as unknown as { writes: string[] }).writes);
+const writes = () => browser.worker.evaluate(() => (globalThis as unknown as FakeWorld).writes);
 const dialog = () => page.locator('ysp-dialog dialog');
 const openFromWatchPage = () => page.locator('.ysp-watch-button').click();
 
-test('the suggested playlist comes first, and a click adds the video', async () => {
+test('the suggested playlist is shown on top, and a click adds the video', async () => {
   await openFromWatchPage();
-  const first = dialog().locator('li button').first();
-  await first.waitFor();
-  assert.equal(await first.innerText(), 'React\n7\nSuggested');
+  const suggested = dialog().locator('.suggestion button');
+  await suggested.waitFor();
+  assert.equal(await suggested.innerText(), 'React\n7\nSuggested');
   assert.equal(await dialog().locator('.video').innerText(), '<b>Video</b> main');
-  await first.click();
+  await suggested.click();
   await dialog().getByText('Added to "React".').waitFor();
   assert.deepEqual(await writes(), [
     'playlistItems {"snippet":{"playlistId":"B","resourceId":{"kind":"youtube#video","videoId":"main"}}}',
@@ -86,9 +94,29 @@ test('the suggested playlist comes first, and a click adds the video', async () 
   await dialog().waitFor({ state: 'detached' });
 });
 
+test('when the AI never answers, a playlist can still be chosen', async () => {
+  await browser.worker.evaluate(() => {
+    (globalThis as unknown as FakeWorld).aiAnswer = null;
+  });
+  await openFromWatchPage();
+  await dialog().getByText('Finding the best match…').waitFor();
+  await dialog().locator('li').getByText('Databases').click();
+  await dialog().getByText('Added to "Databases".').waitFor();
+});
+
+test('when no playlist fits, a new name is filled in', async () => {
+  await browser.worker.evaluate(() => {
+    (globalThis as unknown as FakeWorld).aiAnswer =
+      '{"playlistNumber":null,"newPlaylistNames":["Cooking"]}';
+  });
+  await openFromWatchPage();
+  await dialog().getByText('None of your playlists fits.').waitFor();
+  assert.equal(await dialog().getByLabel('New playlist name').inputValue(), 'Cooking');
+});
+
 test('a failed add says so, and the dialog stays open', async () => {
   await browser.worker.evaluate(() => {
-    (globalThis as unknown as { failWrites: boolean }).failWrites = true;
+    (globalThis as unknown as FakeWorld).failWrites = true;
   });
   await openFromWatchPage();
   await dialog().getByRole('button', { name: 'Databases' }).click();
@@ -134,22 +162,22 @@ test('when signed out, the dialog offers to sign in', async () => {
   await dialog().getByRole('button', { name: 'Sign in with Google' }).waitFor();
 });
 
-test('without an OpenAI key, playlists can still be chosen by hand', async () => {
-  await browser.worker.evaluate(() => chrome.storage.local.remove('openaiApiKey'));
+test('without an OpenRouter key, playlists can still be chosen by hand', async () => {
+  await browser.worker.evaluate(() => chrome.storage.local.remove('openRouterKey'));
   await openFromWatchPage();
-  await dialog().getByText('Add an OpenAI key in settings').waitFor();
+  await dialog().getByText('Add a free OpenRouter key in settings').waitFor();
   assert.equal(await dialog().locator('li').count(), 2);
 });
 
 test('the settings page shows the account, and saves the key on this device only', async () => {
   await page.goto(new URL('/options.html', browser.worker.url()).href);
   await page.getByText('Signed in as Test Channel').waitFor();
-  await page.getByLabel('API key').fill('sk-new');
+  await page.getByLabel('API key').fill('sk-or-new');
   await page.getByRole('button', { name: 'Save' }).click();
   await page.getByText('Key saved.').waitFor();
   const stored = await browser.worker.evaluate(async () => [
-    await chrome.storage.local.get('openaiApiKey'),
+    await chrome.storage.local.get('openRouterKey'),
     await chrome.storage.sync.get(null),
   ]);
-  assert.deepEqual(stored, [{ openaiApiKey: 'sk-new' }, {}]);
+  assert.deepEqual(stored, [{ openRouterKey: 'sk-or-new' }, {}]);
 });

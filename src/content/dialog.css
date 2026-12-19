@@ -38,6 +38,7 @@ h2 {
 
 .video,
 .status,
+.suggestion,
 .count {
   color: var(--muted);
 }
@@ -77,7 +78,14 @@ button:hover {
   background: var(--hover);
 }
 
-li button {
+.suggestion {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  margin-bottom: 8px;
+}
+
+.playlist {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -90,8 +98,9 @@ li button {
   overflow-wrap: anywhere;
 }
 
-.suggested {
+.suggestion .playlist {
   background: var(--hover);
+  color: var(--text);
 }
 
 .badge,

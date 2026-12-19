@@ -12,23 +12,8 @@ import { suggestPlaylist } from './suggest.ts';
 import { addToPlaylist, createPlaylistWith, getVideo, listPlaylists } from './youtube.ts';
 
 async function getVideoOptions(videoId: string): Promise<VideoOptions> {
-  const [video, playlists, { openaiApiKey }] = await Promise.all([
-    getVideo(videoId),
-    listPlaylists(),
-    chrome.storage.local.get('openaiApiKey'),
-  ]);
-  const options = { video, playlists, suggestion: null, suggestionNote: null };
-  if (!openaiApiKey) {
-    return { ...options, suggestionNote: 'Add an OpenAI key in settings to get suggestions.' };
-  }
-  try {
-    const suggestion = await suggestPlaylist(video, playlists, openaiApiKey as string);
-    return { ...options, suggestion };
-  } catch (error) {
-    // A failed suggestion must not stop the user from choosing a playlist by hand.
-    const reason = error instanceof Error ? error.message : String(error);
-    return { ...options, suggestionNote: `No AI suggestion: ${reason}` };
-  }
+  const [video, playlists] = await Promise.all([getVideo(videoId), listPlaylists()]);
+  return { video, playlists };
 }
 
 const handlers: {
@@ -38,6 +23,7 @@ const handlers: {
   signIn,
   signOut,
   getVideoOptions: ({ videoId }) => getVideoOptions(videoId),
+  suggest: ({ video, playlists }) => suggestPlaylist(video, playlists),
   addToPlaylist: ({ videoId, playlistId }) => addToPlaylist(videoId, playlistId),
   createPlaylist: ({ videoId, title }) => createPlaylistWith(videoId, title),
 };

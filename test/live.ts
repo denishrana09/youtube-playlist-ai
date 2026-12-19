@@ -1,5 +1,7 @@
-// Checks on today's real YouTube, logged out, that the buttons still appear.
+// Checks on today's real YouTube, logged out, that the buttons still appear,
+// and that OpenRouter still offers the free models.
 // Run it when buttons go missing. A failure usually means YouTube changed its layout.
+import { MODELS } from '../src/background/suggest.ts';
 import { startBrowser } from './browser.ts';
 
 const PAGES = [
@@ -37,8 +39,17 @@ async function check(name: string, url: string): Promise<string[]> {
   return problems;
 }
 
+async function checkModels(): Promise<string[]> {
+  const response = await fetch('https://openrouter.ai/api/v1/models');
+  if (!response.ok) return [`models: OpenRouter answered ${response.status}`];
+  const { data } = (await response.json()) as { data: { id: string }[] };
+  const offered = new Set(data.map((model) => model.id));
+  return MODELS.filter((id) => !offered.has(id)).map((id) => `models: ${id} is gone`);
+}
+
 try {
-  const problems: string[] = [];
+  const problems = await checkModels();
+  console.log(problems.length ? problems.join('\n') : 'models: ok');
   // One page at a time: hovering needs the page in front.
   for (const [name, url] of PAGES) {
     const found = await check(name, url);

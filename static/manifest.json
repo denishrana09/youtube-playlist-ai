@@ -24,6 +24,6 @@
   "host_permissions": [
     "https://www.googleapis.com/*",
     "https://oauth2.googleapis.com/*",
-    "https://api.openai.com/*"
+    "https://openrouter.ai/*"
   ]
 }

@@ -1,4 +1,4 @@
-// Settings page: Google sign-in and the OpenAI key.
+// Settings page: Google sign-in and the OpenRouter key.
 import { send, type Channel } from '../messages.ts';
 
 const byId = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -40,19 +40,19 @@ signOutButton.addEventListener('click', () =>
 byId<HTMLFormElement>('key-form').addEventListener('submit', (event) => {
   event.preventDefault();
   run(async () => {
-    const openaiApiKey = keyInput.value.trim();
-    if (!openaiApiKey) {
-      await chrome.storage.local.remove('openaiApiKey');
+    const openRouterKey = keyInput.value.trim();
+    if (!openRouterKey) {
+      await chrome.storage.local.remove('openRouterKey');
       return 'Key removed.';
     }
-    await chrome.storage.local.set({ openaiApiKey });
+    await chrome.storage.local.set({ openRouterKey });
     return 'Key saved.';
   });
 });
 
 run(async () => {
-  const { openaiApiKey } = await chrome.storage.local.get('openaiApiKey');
-  keyInput.value = (openaiApiKey as string | undefined) ?? '';
+  const { openRouterKey } = await chrome.storage.local.get('openRouterKey');
+  keyInput.value = (openRouterKey as string | undefined) ?? '';
   showAccount(await send('getAccount', {}));
   return '';
 });

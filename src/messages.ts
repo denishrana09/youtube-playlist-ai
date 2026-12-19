@@ -27,9 +27,6 @@ export interface Channel {
 export interface VideoOptions {
   video: Video;
   playlists: Playlist[];
-  suggestion: Suggestion | null;
-  /** Why there is no suggestion, in words for the user. */
-  suggestionNote: string | null;
 }
 
 export interface Actions {
@@ -37,6 +34,7 @@ export interface Actions {
   signIn: { input: object; output: Channel };
   signOut: { input: object; output: null };
   getVideoOptions: { input: { videoId: string }; output: VideoOptions };
+  suggest: { input: VideoOptions; output: Suggestion };
   addToPlaylist: { input: { videoId: string; playlistId: string }; output: null };
   createPlaylist: { input: { videoId: string; title: string }; output: null };
 }
