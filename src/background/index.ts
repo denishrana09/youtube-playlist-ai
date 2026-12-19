@@ -9,7 +9,7 @@ import {
 } from '../messages.ts';
 import { getAccount, signIn, signOut } from './auth.ts';
 import { suggestPlaylist } from './suggest.ts';
-import { addToPlaylist, createPlaylistWith, getVideo, listPlaylists } from './youtube.ts';
+import { addToPlaylist, createPlaylist, getVideo, listPlaylists } from './youtube.ts';
 
 async function getVideoOptions(videoId: string): Promise<VideoOptions> {
   const [video, playlists] = await Promise.all([getVideo(videoId), listPlaylists()]);
@@ -25,7 +25,7 @@ const handlers: {
   getVideoOptions: ({ videoId }) => getVideoOptions(videoId),
   suggest: ({ video, playlists }) => suggestPlaylist(video, playlists),
   addToPlaylist: ({ videoId, playlistId }) => addToPlaylist(videoId, playlistId),
-  createPlaylist: ({ videoId, title }) => createPlaylistWith(videoId, title),
+  createPlaylist: ({ title }) => createPlaylist(title),
 };
 
 chrome.runtime.onMessage.addListener((request: Request, _sender, sendResponse) => {

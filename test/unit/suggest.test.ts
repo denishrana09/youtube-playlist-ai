@@ -21,34 +21,36 @@ test('the prompt numbers the playlists and cuts long descriptions', () => {
   assert.ok(prompt.length < 1000);
 });
 
-test('a chosen number becomes that playlist, without new names', () => {
-  assert.deepEqual(parseAnswer('{"playlistNumber":2,"newPlaylistNames":["Other"]}', playlists), {
-    playlistId: 'B',
-    newPlaylistNames: [],
+const answer = (playlistNumbers: number[], newPlaylistNames: string[]) =>
+  JSON.stringify({ playlistNumbers, newPlaylistNames });
+
+test('several playlists and a new one can be suggested together, in the given order', () => {
+  assert.deepEqual(parseAnswer(answer([2, 1], ['Indexing']), playlists), {
+    playlistIds: ['B', 'A'],
+    newPlaylistNames: ['Indexing'],
   });
 });
 
-test('no match, or a number that does not exist, falls back to new names', () => {
-  for (const number of ['null', '0', '9']) {
-    const answer = `{"playlistNumber":${number},"newPlaylistNames":["One","Two","Three"]}`;
-    assert.deepEqual(parseAnswer(answer, playlists), {
-      playlistId: null,
-      newPlaylistNames: ['One', 'Two'],
-    });
-  }
+test('numbers that do not exist and repeated numbers are ignored', () => {
+  assert.deepEqual(parseAnswer(answer([0, 1, 1, 9], []), playlists).playlistIds, ['A']);
+});
+
+test('a new name is dropped when that playlist already exists', () => {
+  const { newPlaylistNames } = parseAnswer(answer([], ['react', 'One', 'Two', 'Three']), playlists);
+  assert.deepEqual(newPlaylistNames, ['One', 'Two']);
 });
 
 test('an answer that is not the agreed JSON gets a clear message', () => {
-  for (const answer of ['Databases', '{"playlistNumber":null}']) {
-    assert.throws(() => parseAnswer(answer, playlists), /could not be read/);
+  for (const reply of ['Databases', '{"playlistNumbers":null}']) {
+    assert.throws(() => parseAnswer(reply, playlists), /could not be read/);
   }
 });
 
 test('only free models are asked, so a suggestion can never cost money', async () => {
-  const content = '{"playlistNumber":1,"newPlaylistNames":[]}';
+  const content = answer([1], []);
   const sent = installFakes(() => ({ body: { choices: [{ message: { content } }] } }));
   storage.openRouterKey = 'key';
-  assert.equal((await suggestPlaylist(video, playlists)).playlistId, 'A');
+  assert.deepEqual((await suggestPlaylist(video, playlists)).playlistIds, ['A']);
   const request = JSON.parse(sent[0]!.body);
   assert.deepEqual(request.models, MODELS);
   assert.equal(request.model, undefined);

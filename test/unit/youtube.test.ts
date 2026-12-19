@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addToPlaylist, createPlaylistWith, listPlaylists } from '../../src/background/youtube.ts';
+import { addToPlaylist, createPlaylist, listPlaylists } from '../../src/background/youtube.ts';
 import { installFakes, signInAs } from './fakes.ts';
 
 const playlistItem = (id: string) => ({
@@ -47,13 +47,9 @@ test('a used-up quota gets a clear message', async () => {
   await assert.rejects(addToPlaylist('video', 'playlist'), /limit is used up/);
 });
 
-test('a new playlist is private, and a failed add afterwards is explained', async () => {
-  const sent = installFakes(({ url }) =>
-    url.pathname.endsWith('/playlists')
-      ? { body: { id: 'new' } }
-      : { status: 500, body: { error: { message: 'Backend error' } } }
-  );
+test('a new playlist is private, and starts empty', async () => {
+  const sent = installFakes(() => ({ body: { id: 'new' } }));
   signInAs('Me');
-  await assert.rejects(createPlaylistWith('video', 'Cooking'), /"Cooking" was created, but/);
+  assert.deepEqual(await createPlaylist('Cooking'), { id: 'new', title: 'Cooking', itemCount: 0 });
   assert.equal(JSON.parse(sent[0]!.body).status.privacyStatus, 'private');
 });

@@ -3,13 +3,17 @@ import { send, SignedOutError, type Playlist, type VideoOptions } from '../messa
 import styles from './dialog.css';
 import { el } from './dom.ts';
 
+const STATE_LABELS = { adding: 'Adding…', added: 'Added ✓', failed: 'Failed, try again' };
+type AddState = keyof typeof STATE_LABELS;
+
 export function openDialog(videoId: string): void {
   document.querySelector('ysp-dialog')?.remove();
 
   const body = el('div');
   const status = el('p', { className: 'status', role: 'status' });
   const close = el('button', { className: 'close', ariaLabel: 'Close' }, '✕');
-  const dialog = el('dialog', {}, close, el('h2', {}, 'Add to a playlist'), body, status);
+  const heading = el('h2', {}, 'Add to playlists');
+  const dialog = el('dialog', { tabIndex: -1 }, close, heading, body, status);
   if (document.documentElement.hasAttribute('dark')) dialog.classList.add('dark');
 
   const host = document.createElement('ysp-dialog');
@@ -26,15 +30,21 @@ export function openDialog(videoId: string): void {
     dialog.addEventListener(type, (event) => event.stopPropagation());
   }
 
+  function showError(error: unknown): void {
+    status.textContent = error instanceof Error ? error.message : String(error);
+    if (error instanceof SignedOutError) showSignIn();
+  }
+
   /** Runs a task with the dialog locked, and shows what went wrong if it fails. */
   async function run(busyText: string, task: () => Promise<void>): Promise<void> {
     status.textContent = busyText;
     body.inert = true;
+    dialog.focus(); // Locking drops the focus, and YouTube would then receive the key presses.
     try {
       await task();
+      status.textContent = '';
     } catch (error) {
-      status.textContent = error instanceof Error ? error.message : String(error);
-      if (error instanceof SignedOutError) showSignIn();
+      showError(error);
     } finally {
       body.inert = false;
     }
@@ -51,35 +61,77 @@ export function openDialog(videoId: string): void {
     button.addEventListener('click', () =>
       run('Waiting for Google…', async () => {
         await send('signIn', {});
-        await load();
+        showOptions(await send('getVideoOptions', { videoId }));
       })
     );
     body.replaceChildren(button);
   }
 
-  function finish(message: string): void {
-    body.replaceChildren();
-    status.textContent = message;
-    setTimeout(() => dialog.close(), 1500);
-  }
-
-  function playlistButton(playlist: Playlist): HTMLButtonElement {
-    const button = el(
-      'button',
-      { className: 'playlist' },
-      el('span', { className: 'title' }, playlist.title),
-      el('span', { className: 'count' }, String(playlist.itemCount))
-    );
-    button.addEventListener('click', () =>
-      run(`Adding to "${playlist.title}"…`, async () => {
-        await send('addToPlaylist', { videoId, playlistId: playlist.id });
-        finish(`Added to "${playlist.title}".`);
-      })
-    );
-    return button;
-  }
-
   function showOptions({ video, playlists }: VideoOptions): void {
+    const states = new Map<string, AddState>();
+    /** A suggested playlist has two buttons: one on top and one in the list. */
+    const buttons = new Map<string, HTMLButtonElement[]>();
+
+    function setState(playlistId: string, state: AddState): void {
+      states.set(playlistId, state);
+      for (const button of buttons.get(playlistId) ?? []) showState(button, state);
+    }
+
+    function showState(button: HTMLButtonElement, state: AddState): void {
+      button.dataset.state = state;
+      button.querySelector('.state')!.textContent = STATE_LABELS[state];
+    }
+
+    function playlistButton(playlist: Playlist): HTMLButtonElement {
+      const button = el(
+        'button',
+        { className: 'playlist' },
+        el('span', { className: 'title' }, playlist.title),
+        el('span', { className: 'state' }),
+        el('span', { className: 'count' }, String(playlist.itemCount))
+      );
+      button.addEventListener('click', () => add(playlist.id));
+      buttons.set(playlist.id, [...(buttons.get(playlist.id) ?? []), button]);
+      const state = states.get(playlist.id);
+      if (state) showState(button, state);
+      return button;
+    }
+
+    async function add(playlistId: string): Promise<void> {
+      const state = states.get(playlistId);
+      if (state === 'adding' || state === 'added') return;
+      setState(playlistId, 'adding');
+      status.textContent = '';
+      try {
+        await send('addToPlaylist', { videoId, playlistId });
+        setState(playlistId, 'added');
+      } catch (error) {
+        setState(playlistId, 'failed');
+        showError(error);
+      }
+    }
+
+    /** Creating and adding are separate steps, so a retry never creates the playlist twice. */
+    function create(title: string, show: (button: HTMLButtonElement) => void): Promise<void> {
+      return run(`Creating "${title}"…`, async () => {
+        const playlist = await send('createPlaylist', { title });
+        show(playlistButton(playlist));
+        add(playlist.id);
+      });
+    }
+
+    function newPlaylistButton(title: string): HTMLButtonElement {
+      const button = el('button', { className: 'playlist new' }, `+ New: ${title}`);
+      button.addEventListener('click', () =>
+        create(title, (created) => button.replaceWith(created))
+      );
+      return button;
+    }
+
+    // The suggestions get their own reserved place, so the list never moves under the mouse.
+    const suggestions = el('div', { className: 'suggestions' }, 'Finding the best matches…');
+    const list = el('ul', {}, ...playlists.map((item) => el('li', {}, playlistButton(item))));
+
     const name = el('input', {
       placeholder: 'New playlist name',
       ariaLabel: 'New playlist name',
@@ -91,32 +143,23 @@ export function openDialog(videoId: string): void {
       event.preventDefault();
       const title = name.value.trim();
       if (!title) return;
-      run(`Creating "${title}"…`, async () => {
-        await send('createPlaylist', { videoId, title });
-        finish(`Added to new playlist "${title}".`);
+      create(title, (created) => {
+        list.prepend(el('li', {}, created));
+        list.scrollTop = 0;
+        name.value = '';
       });
     });
 
-    // The suggestion gets its own reserved place, so the list never moves under the mouse.
-    const suggestion = el('div', { className: 'suggestion' }, 'Finding the best match…');
-    const list = el('ul', {}, ...playlists.map((item) => el('li', {}, playlistButton(item))));
-    body.replaceChildren(el('p', { className: 'video' }, video.title), suggestion, list, form);
-    status.textContent = '';
+    body.replaceChildren(el('p', { className: 'video' }, video.title), suggestions, list, form);
 
     send('suggest', { video, playlists }).then(
-      ({ playlistId, newPlaylistNames }) => {
-        const match = playlists.find((playlist) => playlist.id === playlistId);
-        if (match) {
-          const button = playlistButton(match);
-          button.append(el('span', { className: 'badge' }, 'Suggested'));
-          suggestion.replaceChildren(button);
-        } else {
-          suggestion.textContent = 'None of your playlists fits. You could create a new one.';
-          name.value ||= newPlaylistNames[0] ?? '';
-        }
+      ({ playlistIds, newPlaylistNames }) => {
+        const matches = playlistIds.flatMap((id) => playlists.filter((item) => item.id === id));
+        const found = [...matches.map(playlistButton), ...newPlaylistNames.map(newPlaylistButton)];
+        suggestions.replaceChildren(...(found.length ? found : ['No good match found.']));
       },
       (error: Error) => {
-        suggestion.textContent = error.message;
+        suggestions.textContent = error.message;
       }
     );
   }

@@ -1,6 +1,6 @@
 # YouTube Smart Playlist Organizer
 
-A Chrome extension that puts a button on YouTube videos. Click it, and it suggests which of your own playlists the video belongs in, then adds it there.
+A Chrome extension that puts a button on YouTube videos. Click it, and it suggests which of your own playlists the video belongs in, or a new one when that fits better. Click a playlist to add the video; you can add it to several.
 
 It is a personal tool. There is no server: everything runs in your browser and talks directly to Google and, if you add a key, OpenRouter.
 

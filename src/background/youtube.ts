@@ -68,18 +68,11 @@ export async function addToPlaylist(videoId: string, playlistId: string): Promis
   return null;
 }
 
-export async function createPlaylistWith(videoId: string, title: string): Promise<null> {
-  const playlist = await call(
+export async function createPlaylist(title: string): Promise<Playlist> {
+  const { id } = await call(
     'playlists',
     { part: 'snippet,status' },
     { snippet: { title }, status: { privacyStatus: 'private' } }
   );
-  try {
-    return await addToPlaylist(videoId, playlist.id);
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`"${title}" was created, but the video was not added. ${reason}`, {
-      cause: error,
-    });
-  }
+  return { id, title, itemCount: 0 };
 }

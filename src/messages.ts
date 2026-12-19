@@ -15,7 +15,8 @@ export interface Video {
 }
 
 export interface Suggestion {
-  playlistId: string | null;
+  /** Existing playlists that fit, best first. */
+  playlistIds: string[];
   newPlaylistNames: string[];
 }
 
@@ -36,7 +37,7 @@ export interface Actions {
   getVideoOptions: { input: { videoId: string }; output: VideoOptions };
   suggest: { input: VideoOptions; output: Suggestion };
   addToPlaylist: { input: { videoId: string; playlistId: string }; output: null };
-  createPlaylist: { input: { videoId: string; title: string }; output: null };
+  createPlaylist: { input: { title: string }; output: Playlist };
 }
 
 export type ActionName = keyof Actions;

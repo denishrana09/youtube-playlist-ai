@@ -38,7 +38,7 @@ h2 {
 
 .video,
 .status,
-.suggestion,
+.suggestions,
 .count {
   color: var(--muted);
 }
@@ -78,11 +78,15 @@ button:hover {
   background: var(--hover);
 }
 
-.suggestion {
+/* A fixed height: the list below must not move when the suggestions arrive. */
+.suggestions {
   display: flex;
-  align-items: center;
-  min-height: 42px;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-content: flex-start;
+  height: 118px;
   margin-bottom: 8px;
+  overflow-y: auto;
 }
 
 .playlist {
@@ -98,22 +102,39 @@ button:hover {
   overflow-wrap: anywhere;
 }
 
-.suggestion .playlist {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.badge,
-.primary,
-.primary:hover {
+.suggestions .playlist {
+  width: auto;
+  max-width: 100%;
+  padding: 7px 12px;
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.badge {
-  padding: 2px 8px;
-  border-radius: 10px;
+.suggestions .count,
+.state:empty {
+  display: none;
+}
+
+.suggestions .new {
+  background: none;
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.playlist[data-state='adding'],
+.playlist[data-state='added'] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.state {
   font-size: 12px;
+}
+
+.primary,
+.primary:hover {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 form {

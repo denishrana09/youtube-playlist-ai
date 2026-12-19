@@ -16,7 +16,7 @@ const PAGE = `<!doctype html><html><body>
 /** Settings of the fake APIs, kept inside the extension's background worker. */
 interface FakeWorld {
   writes: string[];
-  failWrites: boolean;
+  failAdds: boolean;
   /** What the AI replies, or null to never reply. */
   aiAnswer: string | null;
 }
@@ -46,9 +46,9 @@ beforeEach(async () => {
       },
     });
     const world = globalThis as unknown as FakeWorld;
-    world.aiAnswer = '{"playlistNumber":2,"newPlaylistNames":[]}';
+    world.aiAnswer = '{"playlistNumbers":[2],"newPlaylistNames":[]}';
     world.writes = [];
-    world.failWrites = false;
+    world.failAdds = false;
     globalThis.fetch = async (input, init) => {
       const url = new URL(String(input));
       const reply = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
@@ -58,7 +58,9 @@ beforeEach(async () => {
       }
       if (init?.method === 'POST') {
         world.writes.push(`${url.pathname.split('/').pop()} ${init.body}`);
-        return world.failWrites ? reply({ error: { message: 'Nope' } }, 403) : reply({ id: 'new' });
+        return world.failAdds && url.pathname.endsWith('/playlistItems')
+          ? reply({ error: { message: 'Nope' } }, 403)
+          : reply({ id: 'new' });
       }
       if (url.pathname.endsWith('/videos')) {
         const title = `<b>Video</b> ${url.searchParams.get('id')}`;
@@ -77,56 +79,83 @@ beforeEach(async () => {
 });
 
 const writes = () => browser.worker.evaluate(() => (globalThis as unknown as FakeWorld).writes);
+const setAiAnswer = (answer: string | null) =>
+  browser.worker.evaluate((value) => {
+    (globalThis as unknown as FakeWorld).aiAnswer = value;
+  }, answer);
+const setFailAdds = (fail: boolean) =>
+  browser.worker.evaluate((value) => {
+    (globalThis as unknown as FakeWorld).failAdds = value;
+  }, fail);
+const addTo = (playlistId: string) =>
+  `playlistItems {"snippet":{"playlistId":"${playlistId}","resourceId":{"kind":"youtube#video","videoId":"main"}}}`;
 const dialog = () => page.locator('ysp-dialog dialog');
+const suggestions = () => dialog().locator('.suggestions');
 const openFromWatchPage = () => page.locator('.ysp-watch-button').click();
 
-test('the suggested playlist is shown on top, and a click adds the video', async () => {
+test('a video can be added to several suggested playlists', async () => {
+  await setAiAnswer('{"playlistNumbers":[2,1],"newPlaylistNames":[]}');
   await openFromWatchPage();
-  const suggested = dialog().locator('.suggestion button');
-  await suggested.waitFor();
-  assert.equal(await suggested.innerText(), 'React\n7\nSuggested');
+  const suggested = suggestions().locator('button');
+  await suggested.nth(1).waitFor();
   assert.equal(await dialog().locator('.video').innerText(), '<b>Video</b> main');
-  await suggested.click();
-  await dialog().getByText('Added to "React".').waitFor();
-  assert.deepEqual(await writes(), [
-    'playlistItems {"snippet":{"playlistId":"B","resourceId":{"kind":"youtube#video","videoId":"main"}}}',
-  ]);
-  await dialog().waitFor({ state: 'detached' });
+  assert.deepEqual(await suggested.locator('.title').allInnerTexts(), ['React', 'Databases']);
+  for (const title of ['React', 'Databases']) {
+    await suggestions().getByRole('button', { name: title }).click();
+    await suggestions()
+      .getByRole('button', { name: `${title} Added ✓` })
+      .waitFor();
+    // The same playlist in the list below shows it too, and cannot add the video twice.
+    await dialog()
+      .locator('li')
+      .getByRole('button', { name: `${title} Added ✓` })
+      .click();
+  }
+  assert.deepEqual(await writes(), [addTo('B'), addTo('A')]);
 });
 
 test('when the AI never answers, a playlist can still be chosen', async () => {
-  await browser.worker.evaluate(() => {
-    (globalThis as unknown as FakeWorld).aiAnswer = null;
-  });
+  await setAiAnswer(null);
   await openFromWatchPage();
-  await dialog().getByText('Finding the best match…').waitFor();
+  await dialog().getByText('Finding the best matches…').waitFor();
   await dialog().locator('li').getByText('Databases').click();
-  await dialog().getByText('Added to "Databases".').waitFor();
+  await dialog().getByRole('button', { name: 'Databases Added ✓' }).waitFor();
 });
 
-test('when no playlist fits, a new name is filled in', async () => {
-  await browser.worker.evaluate(() => {
-    (globalThis as unknown as FakeWorld).aiAnswer =
-      '{"playlistNumber":null,"newPlaylistNames":["Cooking"]}';
-  });
+test('a suggested new playlist is created once, even when adding the video needs a retry', async () => {
+  await setAiAnswer('{"playlistNumbers":[1],"newPlaylistNames":["Cooking"]}');
+  await setFailAdds(true);
   await openFromWatchPage();
-  await dialog().getByText('None of your playlists fits.').waitFor();
-  assert.equal(await dialog().getByLabel('New playlist name').inputValue(), 'Cooking');
+  await suggestions().getByRole('button', { name: '+ New: Cooking' }).click();
+  const created = suggestions().getByRole('button', { name: 'Cooking Failed, try again' });
+  await created.waitFor();
+  await setFailAdds(false);
+  await created.click();
+  await suggestions().getByRole('button', { name: 'Cooking Added ✓' }).waitFor();
+  const sent = await writes();
+  assert.equal(sent.filter((write) => write.startsWith('playlists ')).length, 1);
+  assert.deepEqual(sent.slice(1), [addTo('new'), addTo('new')]);
 });
 
-test('a failed add says so, and the dialog stays open', async () => {
-  await browser.worker.evaluate(() => {
-    (globalThis as unknown as FakeWorld).failWrites = true;
-  });
+test('the list does not move when the suggestions arrive', async () => {
+  await setAiAnswer(null);
+  await openFromWatchPage();
+  await dialog().getByText('Finding the best matches…').waitFor();
+  const before = await dialog().locator('ul').boundingBox();
+  await page.keyboard.press('Escape');
+  await setAiAnswer('{"playlistNumbers":[1,2],"newPlaylistNames":["One","Two"]}');
+  await openFromWatchPage();
+  await suggestions().locator('button').nth(3).waitFor();
+  assert.deepEqual(await dialog().locator('ul').boundingBox(), before);
+});
+
+test('a failed add says so, with the reason', async () => {
+  await setFailAdds(true);
   await openFromWatchPage();
   await dialog().getByRole('button', { name: 'Databases' }).click();
+  await dialog().getByRole('button', { name: 'Databases Failed, try again' }).waitFor();
   await dialog().getByText('YouTube: Nope').waitFor();
-  assert.equal(
-    await dialog()
-      .getByText(/^Added/)
-      .count(),
-    0
-  );
+  assert.equal(await dialog().getByText('Added ✓').count(), 0);
 });
 
 test('typing a new playlist name does not trigger YouTube shortcuts', async () => {
@@ -134,7 +163,10 @@ test('typing a new playlist name does not trigger YouTube shortcuts', async () =
   await dialog().getByLabel('New playlist name').pressSequentially('Kafka');
   assert.equal(await page.evaluate('window.keys'), 0);
   await dialog().getByRole('button', { name: 'Create and add' }).click();
-  await dialog().getByText('Added to new playlist "Kafka".').waitFor();
+  await dialog().locator('li').first().getByRole('button', { name: 'Kafka Added ✓' }).waitFor();
+  // The focus must stay in the dialog, or YouTube would react to the next key.
+  await page.keyboard.press('k');
+  assert.equal(await page.evaluate('window.keys'), 0);
   assert.equal((await writes()).length, 2);
 });
 
