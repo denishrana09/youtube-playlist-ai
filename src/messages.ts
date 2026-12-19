@@ -1,4 +1,5 @@
 // Everything the pages can ask the background worker to do, with its input and output.
+import type { Model } from './models.ts';
 
 export interface Playlist {
   id: string;
@@ -18,6 +19,9 @@ export interface Suggestion {
   /** Existing playlists that fit, best first. */
   playlistIds: string[];
   newPlaylistNames: string[];
+  /** The name of the model that answered, and how long it took. */
+  model: string;
+  seconds: number;
 }
 
 export interface Channel {
@@ -36,6 +40,8 @@ export interface Actions {
   signOut: { input: object; output: null };
   getVideoOptions: { input: { videoId: string }; output: VideoOptions };
   suggest: { input: VideoOptions; output: Suggestion };
+  testModel: { input: { model: Model }; output: { seconds: number; correct: boolean } };
+  openSettings: { input: object; output: null };
   addToPlaylist: { input: { videoId: string; playlistId: string }; output: null };
   createPlaylist: { input: { title: string }; output: Playlist };
 }

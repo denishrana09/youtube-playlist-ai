@@ -39,7 +39,9 @@ export function installFakes(reply: (request: SentRequest) => FakeReply): SentRe
         local: {
           get: async (key: string) => (key in storage ? { [key]: storage[key] } : {}),
           set: async (values: object) => void Object.assign(storage, values),
-          remove: async (key: string) => void delete storage[key],
+          remove: async (keys: string | string[]) => {
+            for (const key of [keys].flat()) delete storage[key];
+          },
         },
       },
     },

@@ -4,35 +4,91 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Smart Playlist settings</title>
+    <link rel="icon" href="icons/32.png" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
+    <header>
+      <img src="icons/48.png" alt="" width="32" height="32" />
+      <h1>Smart Playlist</h1>
+    </header>
+
     <main>
-      <h1>Smart Playlist settings</h1>
-
-      <section>
-        <h2>YouTube account</h2>
-        <p id="account">Checking…</p>
-        <button id="sign-in" hidden>Sign in with Google</button>
-        <button id="sign-out" hidden>Sign out</button>
+      <section aria-labelledby="account-title">
+        <div class="about">
+          <h2 id="account-title">YouTube account</h2>
+          <p>Used to read your playlists and add videos to them.</p>
+        </div>
+        <div class="controls">
+          <div class="line">
+            <strong id="account">Checking…</strong>
+            <button id="sign-in" class="primary" hidden>Sign in with Google</button>
+            <button id="sign-out" hidden>Sign out</button>
+          </div>
+          <p id="account-note" class="note" role="status"></p>
+        </div>
       </section>
 
-      <section>
-        <h2>OpenRouter API key</h2>
-        <p>
-          Optional. With a key, free AI models suggest a playlist for each video. They receive the
-          video's title, channel, tags and the start of its description, plus your playlist names.
-          The key is stored only in this browser.
-          <a href="https://openrouter.ai/settings/keys" target="_blank">Create a free key</a>
-        </p>
-        <form id="key-form">
-          <label for="api-key">API key</label>
-          <input id="api-key" type="password" autocomplete="off" placeholder="sk-or-…" />
-          <button type="submit">Save</button>
-        </form>
+      <section aria-labelledby="key-title">
+        <div class="about">
+          <h2 id="key-title">OpenRouter key</h2>
+          <p>
+            Lets AI suggest playlists. Without it, you pick them yourself. The key stays in this
+            browser.
+          </p>
+        </div>
+        <div class="controls">
+          <form id="key-form" class="line">
+            <input
+              id="api-key"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              aria-labelledby="key-title"
+              placeholder="sk-or-…"
+            />
+            <button type="submit">Save</button>
+          </form>
+          <p id="key-note" class="note" role="status"></p>
+          <p class="note">
+            <a href="https://openrouter.ai/settings/keys" target="_blank">Get a key</a>
+            <a href="https://openrouter.ai/settings/privacy" target="_blank">Privacy settings</a>
+          </p>
+        </div>
       </section>
 
-      <p id="status" role="status"></p>
+      <section aria-labelledby="models-title">
+        <div class="about">
+          <h2 id="models-title">AI models</h2>
+          <p>
+            Asked from top to bottom. If one has not answered within 6 seconds, the next is asked
+            too, and the first answer is used.
+          </p>
+          <p>
+            Paid models use your OpenRouter credit, and their prices here are estimates. Test shows
+            how fast a model is right now.
+          </p>
+        </div>
+        <div class="controls">
+          <ol id="models"></ol>
+          <div class="line">
+            <p id="models-note" class="note" role="status"></p>
+            <button id="reset-models">Use the free defaults</button>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="data-title">
+        <div class="about">
+          <h2 id="data-title">What the AI sees</h2>
+        </div>
+        <div class="controls">
+          <p>
+            For each suggestion: the video's title, channel, tags and the start of its description;
+            your playlist names; and up to 5 video titles from each playlist.
+          </p>
+        </div>
+      </section>
     </main>
     <script src="options.js"></script>
   </body>

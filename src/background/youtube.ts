@@ -4,13 +4,21 @@ import { getAccessToken } from './auth.ts';
 
 const API = 'https://www.googleapis.com/youtube/v3';
 
-async function call(path: string, params: Record<string, string>, body?: object) {
+const TIMEOUT_MS = 15_000;
+
+async function call(
+  path: string,
+  params: Record<string, string>,
+  body?: object,
+  timeoutMs = TIMEOUT_MS
+) {
   const url = `${API}/${path}?${new URLSearchParams(params)}`;
   const attempt = (token: string) =>
     fetch(url, {
       method: body ? 'POST' : 'GET',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       ...(body && { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
   let response = await attempt(await getAccessToken());
@@ -44,6 +52,19 @@ export async function listPlaylists(): Promise<Playlist[]> {
     pageToken = page.nextPageToken;
   } while (pageToken);
   return playlists;
+}
+
+/** Reads the titles of the first videos of a playlist, without removed ones. */
+export async function listVideoTitles(
+  playlistId: string,
+  count: number,
+  timeoutMs: number
+): Promise<string[]> {
+  const params = { part: 'snippet', playlistId, maxResults: String(count) };
+  const { items } = await call('playlistItems', params, undefined, timeoutMs);
+  return (items ?? [])
+    .map((item: { snippet: { title: string } }) => item.snippet.title)
+    .filter((title: string) => title !== 'Private video' && title !== 'Deleted video');
 }
 
 export async function getVideo(videoId: string): Promise<Video> {

@@ -12,8 +12,9 @@ export function openDialog(videoId: string): void {
   const body = el('div');
   const status = el('p', { className: 'status', role: 'status' });
   const close = el('button', { className: 'close', ariaLabel: 'Close' }, '✕');
+  const settings = el('button', { className: 'settings' }, 'Settings');
   const heading = el('h2', {}, 'Add to playlists');
-  const dialog = el('dialog', { tabIndex: -1 }, close, heading, body, status);
+  const dialog = el('dialog', { tabIndex: -1 }, close, settings, heading, body, status);
   if (document.documentElement.hasAttribute('dark')) dialog.classList.add('dark');
 
   const host = document.createElement('ysp-dialog');
@@ -21,6 +22,7 @@ export function openDialog(videoId: string): void {
   document.body.append(host);
 
   close.addEventListener('click', () => dialog.close());
+  settings.addEventListener('click', () => send('openSettings', {}).catch(showError));
   dialog.addEventListener('close', () => host.remove());
   dialog.addEventListener('click', (event) => {
     if (event.target === dialog) dialog.close(); // A click on the backdrop.
@@ -152,16 +154,27 @@ export function openDialog(videoId: string): void {
 
     body.replaceChildren(el('p', { className: 'video' }, video.title), suggestions, list, form);
 
-    send('suggest', { video, playlists }).then(
-      ({ playlistIds, newPlaylistNames }) => {
-        const matches = playlistIds.flatMap((id) => playlists.filter((item) => item.id === id));
-        const found = [...matches.map(playlistButton), ...newPlaylistNames.map(newPlaylistButton)];
+    async function suggest(): Promise<void> {
+      suggestions.textContent = 'Finding the best matches…';
+      try {
+        const answer = await send('suggest', { video, playlists });
+        const matches = answer.playlistIds.flatMap((id) =>
+          playlists.filter((playlist) => playlist.id === id)
+        );
+        const found = [
+          ...matches.map(playlistButton),
+          ...answer.newPlaylistNames.map(newPlaylistButton),
+        ];
         suggestions.replaceChildren(...(found.length ? found : ['No good match found.']));
-      },
-      (error: Error) => {
-        suggestions.textContent = error.message;
+        status.textContent ||= `Suggested by ${answer.model} in ${answer.seconds.toFixed(1)} s`;
+      } catch (error) {
+        const retry = el('button', { className: 'playlist new' }, 'Try again');
+        retry.addEventListener('click', suggest);
+        const problem = error instanceof Error ? error.message : String(error);
+        suggestions.replaceChildren(el('p', { className: 'problem' }, problem), retry);
       }
-    );
+    }
+    suggest();
   }
 
   dialog.showModal();

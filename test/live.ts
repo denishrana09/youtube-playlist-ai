@@ -1,7 +1,7 @@
 // Checks on today's real YouTube, logged out, that the buttons still appear,
 // and that OpenRouter still offers the free models.
 // Run it when buttons go missing. A failure usually means YouTube changed its layout.
-import { MODELS } from '../src/background/suggest.ts';
+import { DEFAULT_MODELS, fetchCatalog } from '../src/models.ts';
 import { startBrowser } from './browser.ts';
 
 const PAGES = [
@@ -40,11 +40,14 @@ async function check(name: string, url: string): Promise<string[]> {
 }
 
 async function checkModels(): Promise<string[]> {
-  const response = await fetch('https://openrouter.ai/api/v1/models');
-  if (!response.ok) return [`models: OpenRouter answered ${response.status}`];
-  const { data } = (await response.json()) as { data: { id: string }[] };
-  const offered = new Set(data.map((model) => model.id));
-  return MODELS.filter((id) => !offered.has(id)).map((id) => `models: ${id} is gone`);
+  const offered = new Map((await fetchCatalog()).map((model) => [model.id, model]));
+  return DEFAULT_MODELS.flatMap(({ id, effort }) => {
+    const model = offered.get(id);
+    if (!model) return [`models: ${id} is gone`];
+    if (model.cost > 0) return [`models: ${id} is no longer free`];
+    if (model.effort !== effort) return [`models: ${id} now needs effort ${model.effort}`];
+    return [];
+  });
 }
 
 try {

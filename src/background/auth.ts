@@ -97,7 +97,7 @@ export async function signIn(): Promise<Channel> {
 
 export async function signOut(): Promise<null> {
   const session = await loadSession();
-  await chrome.storage.local.remove('session');
+  await chrome.storage.local.remove(['session', 'samples']);
   if (session) {
     // Best effort: the local copy is already gone, even if Google cannot be reached.
     await fetch(REVOKE_URL, {

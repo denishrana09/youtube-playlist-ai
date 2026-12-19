@@ -13,6 +13,20 @@ const PAGE = `<!doctype html><html><body>
   <script>window.keys = 0; document.addEventListener('keydown', () => window.keys++);</script>
 </body></html>`;
 
+/** What the settings page gets from OpenRouter. */
+const CATALOG = [
+  ['prime-intellect/intellect-4:free', 'INTELLECT-4 (free)', '0'],
+  ['z-ai/glm-5.3:free', 'GLM 5.3 (free)', '0'],
+  ['acme/fast', 'Acme: Fast', '0.0000001'],
+].map(([id, name, price]) => ({
+  id,
+  name,
+  architecture: { output_modalities: ['text'] },
+  pricing: { prompt: price, completion: price },
+  supported_parameters: ['structured_outputs'],
+  reasoning: { mandatory: false, supported_efforts: ['high', 'low'] },
+}));
+
 /** Settings of the fake APIs, kept inside the extension's background worker. */
 interface FakeWorld {
   writes: string[];
@@ -28,6 +42,14 @@ before(async () => {
   browser = await startBrowser();
   await browser.context.route('https://www.youtube.com/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: PAGE })
+  );
+  await browser.context.route('https://openrouter.ai/api/v1/models', (route) =>
+    route.fulfill({ json: { data: CATALOG } })
+  );
+  await browser.context.route('https://openrouter.ai/api/v1/key', (route) =>
+    route.request().headers().authorization === 'Bearer wrong'
+      ? route.fulfill({ status: 401, json: {} })
+      : route.fulfill({ json: { data: { free_model_daily_requests: { used: 3, limit: 50 } } } })
   );
 });
 after(() => browser?.close());
@@ -197,21 +219,71 @@ test('when signed out, the dialog offers to sign in', async () => {
 test('without an OpenRouter key, playlists can still be chosen by hand', async () => {
   await browser.worker.evaluate(() => chrome.storage.local.remove('openRouterKey'));
   await openFromWatchPage();
-  await dialog().getByText('Add a free OpenRouter key in settings').waitFor();
+  await dialog().getByText('Add an OpenRouter key in settings').waitFor();
   assert.equal(await dialog().locator('li').count(), 2);
 });
 
-test('the settings page shows the account, and saves the key on this device only', async () => {
-  await page.goto(new URL('/options.html', browser.worker.url()).href);
-  await page.getByText('Signed in as Test Channel').waitFor();
-  await page.getByLabel('API key').fill('sk-or-new');
+test('a failed suggestion can be tried again', async () => {
+  await setAiAnswer('I like the first one');
+  await openFromWatchPage();
+  await dialog().getByText('gave an answer that could not be read').waitFor();
+  await setAiAnswer('{"playlistNumbers":[2],"newPlaylistNames":[]}');
+  await suggestions().getByRole('button', { name: 'Try again' }).click();
+  await suggestions().getByRole('button', { name: 'React' }).waitFor();
+  await dialog()
+    .getByText(/^Suggested by .*INTELLECT-4.* in \d+\.\d s$/)
+    .waitFor();
+});
+
+test('the dialog opens the settings page', async () => {
+  await openFromWatchPage();
+  const opened = browser.context.waitForEvent('page');
+  await dialog().getByRole('button', { name: 'Settings' }).click();
+  const settings = await opened;
+  await settings.waitForURL(/options\.html$/);
+  await settings.close();
+});
+
+const openSettings = () => page.goto(new URL('/options.html', browser.worker.url()).href);
+const stored = (key: string) =>
+  browser.worker.evaluate(async (name) => (await chrome.storage.local.get(name))[name], key);
+
+test('settings show the account, and check a key before calling it good', async () => {
+  await openSettings();
+  await page.getByText('Test Channel').waitFor();
+  await page.getByText('The key works. 3 of 50 free requests used today.').waitFor();
+  await page.locator('#api-key').fill('wrong');
   await page.getByRole('button', { name: 'Save' }).click();
-  await page.getByText('Key saved.').waitFor();
-  const stored = await browser.worker.evaluate(async () => [
-    await chrome.storage.local.get('openRouterKey'),
-    await chrome.storage.sync.get(null),
+  await page.getByText('OpenRouter does not accept this key.').waitFor();
+  await page.locator('#api-key').fill('sk-or-new');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('The key works.').waitFor();
+  assert.equal(await stored('openRouterKey'), 'sk-or-new');
+  const synced = await browser.worker.evaluate(() => chrome.storage.sync.get(null));
+  assert.deepEqual(synced, {});
+});
+
+test('the user can choose, test and reset the AI models', async () => {
+  await openSettings();
+  const first = page.getByLabel('First choice', { exact: true });
+  await first.selectOption('acme/fast');
+  await page.getByText('Saved.').waitFor();
+  await page.getByText('about $0.30 per 1,000 videos', { exact: true }).waitFor();
+  await page.getByLabel('Second backup', { exact: true }).selectOption('');
+  assert.deepEqual(await stored('models'), [
+    { id: 'acme/fast', name: 'Acme: Fast', effort: 'low' },
+    { id: 'z-ai/glm-5.3:free', name: 'GLM 5.3 (free)', effort: 'low' },
   ]);
-  assert.deepEqual(stored, [{ openRouterKey: 'sk-or-new' }, {}]);
+
+  await page.getByRole('button', { name: 'Test first choice' }).click();
+  await page.getByText(/^Right answer in \d+\.\d seconds\.$/).waitFor();
+  await setAiAnswer('{"playlistNumbers":[1],"newPlaylistNames":[]}');
+  await page.getByRole('button', { name: 'Test backup' }).click();
+  await page.getByText(/^Wrong answer to an easy question/).waitFor();
+
+  await page.getByRole('button', { name: 'Use the free defaults' }).click();
+  assert.equal(await first.inputValue(), 'prime-intellect/intellect-4:free');
+  assert.equal(await stored('models'), undefined);
 });
 
 // Keep this test last: it disconnects the background worker that the other tests use.

@@ -149,7 +149,18 @@ input {
   border: 1px solid var(--muted);
 }
 
-.close {
+.problem {
+  flex-basis: 100%;
+  margin: 0;
+  white-space: pre-line;
+}
+
+.close,
+.settings {
   float: right;
   padding: 4px 8px;
+}
+
+.settings {
+  color: var(--muted);
 }

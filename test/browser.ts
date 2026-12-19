@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, type BrowserContext, type Worker } from 'playwright-core';
 
-const EXTENSION = resolve(import.meta.dirname, '../.test-dist');
-
 export interface ExtensionBrowser {
   context: BrowserContext;
   worker: Worker;
@@ -14,30 +12,32 @@ export interface ExtensionBrowser {
 }
 
 export async function startBrowser(): Promise<ExtensionBrowser> {
-  // Fake Google credentials win over .env, so a test can never use the real ones.
-  execFileSync(process.execPath, ['build.mjs', '--out', '.test-dist'], {
-    cwd: resolve(import.meta.dirname, '..'),
-    env: { ...process.env, VITE_OAUTH_CLIENT_ID: 'test', VITE_OAUTH_CLIENT_SECRET: 'test' },
-    stdio: 'pipe',
-  });
-  const profile = mkdtempSync(join(tmpdir(), 'ysp-'));
-  const removeProfile = () => rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+  // Everything lives in its own temporary folder, so several runs can happen at the same time.
+  const folder = mkdtempSync(join(tmpdir(), 'ysp-'));
+  const extension = join(folder, 'extension');
+  const cleanUp = () => rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
   try {
-    const context = await chromium.launchPersistentContext(profile, {
+    // Fake Google credentials win over .env, so a test can never use the real ones.
+    execFileSync(process.execPath, ['build.mjs', '--out', extension], {
+      cwd: resolve(import.meta.dirname, '..'),
+      env: { ...process.env, VITE_OAUTH_CLIENT_ID: 'test', VITE_OAUTH_CLIENT_SECRET: 'test' },
+      stdio: 'pipe',
+    });
+    const context = await chromium.launchPersistentContext(join(folder, 'profile'), {
       channel: 'chromium',
       headless: true,
       viewport: { width: 1400, height: 900 },
       locale: 'en-US',
-      args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`],
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     const worker = context.serviceWorkers()[0] ?? (await context.waitForEvent('serviceworker'));
     const close = async () => {
       await context.close();
-      removeProfile();
+      cleanUp();
     };
     return { context, worker, close };
   } catch (error) {
-    removeProfile();
+    cleanUp();
     throw error;
   }
 }

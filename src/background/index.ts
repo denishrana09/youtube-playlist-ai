@@ -8,12 +8,17 @@ import {
   type VideoOptions,
 } from '../messages.ts';
 import { getAccount, signIn, signOut } from './auth.ts';
-import { suggestPlaylist } from './suggest.ts';
+import { suggestPlaylists, testModel } from './suggest.ts';
 import { addToPlaylist, createPlaylist, getVideo, listPlaylists } from './youtube.ts';
 
 async function getVideoOptions(videoId: string): Promise<VideoOptions> {
   const [video, playlists] = await Promise.all([getVideo(videoId), listPlaylists()]);
   return { video, playlists };
+}
+
+async function openSettings(): Promise<null> {
+  await chrome.runtime.openOptionsPage();
+  return null;
 }
 
 const handlers: {
@@ -23,7 +28,9 @@ const handlers: {
   signIn,
   signOut,
   getVideoOptions: ({ videoId }) => getVideoOptions(videoId),
-  suggest: ({ video, playlists }) => suggestPlaylist(video, playlists),
+  suggest: ({ video, playlists }) => suggestPlaylists(video, playlists),
+  testModel: ({ model }) => testModel(model),
+  openSettings,
   addToPlaylist: ({ videoId, playlistId }) => addToPlaylist(videoId, playlistId),
   createPlaylist: ({ title }) => createPlaylist(title),
 };
@@ -42,4 +49,4 @@ chrome.runtime.onMessage.addListener((request: Request, _sender, sendResponse) =
   return true; // Keeps the channel open for the async answer.
 });
 
-chrome.action.onClicked.addListener(() => chrome.runtime.openOptionsPage());
+chrome.action.onClicked.addListener(openSettings);

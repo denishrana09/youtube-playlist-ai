@@ -27,14 +27,18 @@ The client secret is built into the extension, so do not share your `dist` folde
 
 - Each Google Cloud project gets 10,000 units a day. Adding a video costs 50, so that is about 200 videos a day.
 - The API cannot read or change Watch Later.
-- OpenRouter's free models allow 50 requests a day, or 1,000 if you have ever bought at least 10 credits. Opening the dialog uses one.
+- OpenRouter's free models allow 50 requests a day, or 1,000 if you have ever bought at least 10 credits. Opening the dialog uses at least one.
 
-The free models are listed in `src/background/suggest.ts`. If the first is busy or down, OpenRouter tries the next. Free models come and go; `npm run test:live` reports any that are gone.
+## AI models
+
+You choose up to 3 models in settings. They are asked in order: if one fails or has not answered within 6 seconds, the next is asked too, and the first answer wins. So a slow model can use more than one request.
+
+The defaults are free. Free models come and go; `npm run test:live` reports defaults that are gone. Paid models use your OpenRouter credit.
 
 ## What is sent where
 
 - **Google:** requests to read your playlists and to add videos.
-- **OpenRouter and the company behind the model that answers, only with a key:** the video's title, channel, tags and the first 500 characters of its description, plus your playlist names. Your OpenRouter privacy settings decide whether free models may train on it.
+- **OpenRouter and the company behind the model that answers, only with a key:** the video's title, channel, tags and the first 500 characters of its description, your playlist names, and up to 5 video titles from each playlist. Your OpenRouter privacy settings decide whether free models may train on it.
 
 ## Develop
 
