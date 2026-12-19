@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light dark;
+  font:
+    15px/1.5 system-ui,
+    sans-serif;
+}
+
+main {
+  max-width: 560px;
+  margin: 40px auto;
+  padding: 0 16px;
+}
+
+section {
+  margin: 24px 0;
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 12px;
+}
+
+h1 {
+  font-size: 24px;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 17px;
+}
+
+label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+input,
+button {
+  padding: 8px 14px;
+  font: inherit;
+}

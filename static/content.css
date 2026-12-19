@@ -1,0 +1,40 @@
+/* The button on video cards and the watch page. The dialog has its own isolated styles. */
+.ysp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #065fd4;
+  color: #fff;
+  cursor: pointer;
+}
+
+.ysp-button:hover {
+  background: #0353b8;
+}
+
+.ysp-card {
+  position: relative;
+}
+
+.ysp-card-button {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 10;
+  opacity: 0;
+}
+
+.ysp-card:hover > .ysp-card-button,
+.ysp-card-button:focus-visible {
+  opacity: 1;
+}
+
+.ysp-watch-button {
+  flex: none;
+  margin-left: 8px;
+}

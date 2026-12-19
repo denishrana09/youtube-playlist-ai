@@ -1,0 +1,62 @@
+// Everything the pages can ask the background worker to do, with its input and output.
+
+export interface Playlist {
+  id: string;
+  title: string;
+  itemCount: number;
+}
+
+export interface Video {
+  id: string;
+  title: string;
+  channel: string;
+  description: string;
+  tags: string[];
+}
+
+export interface Suggestion {
+  playlistId: string | null;
+  newPlaylistNames: string[];
+}
+
+export interface Channel {
+  id: string;
+  title: string;
+}
+
+export interface VideoOptions {
+  video: Video;
+  playlists: Playlist[];
+  suggestion: Suggestion | null;
+  /** Why there is no suggestion, in words for the user. */
+  suggestionNote: string | null;
+}
+
+export interface Actions {
+  getAccount: { input: object; output: Channel | null };
+  signIn: { input: object; output: Channel };
+  signOut: { input: object; output: null };
+  getVideoOptions: { input: { videoId: string }; output: VideoOptions };
+  addToPlaylist: { input: { videoId: string; playlistId: string }; output: null };
+  createPlaylist: { input: { videoId: string; title: string }; output: null };
+}
+
+export type ActionName = keyof Actions;
+export type Request = { [A in ActionName]: { action: A } & Actions[A]['input'] }[ActionName];
+export type Response<T> = { ok: true; data: T } | { ok: false; error: string; signedOut: boolean };
+
+/** Thrown when the user has to sign in (again) before the action can work. */
+export class SignedOutError extends Error {}
+
+/** Asks the background worker to run an action. Throws if the action failed. */
+export async function send<A extends ActionName>(
+  action: A,
+  input: Actions[A]['input']
+): Promise<Actions[A]['output']> {
+  const response: Response<Actions[A]['output']> = await chrome.runtime.sendMessage({
+    action,
+    ...input,
+  });
+  if (response.ok) return response.data;
+  throw response.signedOut ? new SignedOutError(response.error) : new Error(response.error);
+}

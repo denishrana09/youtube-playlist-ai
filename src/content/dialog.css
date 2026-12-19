@@ -1,0 +1,125 @@
+dialog {
+  --text: #0f0f0f;
+  --muted: #606060;
+  --surface: #fff;
+  --hover: #f2f2f2;
+  --accent: #065fd4;
+  --on-accent: #fff;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 32px));
+  padding: 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font:
+    14px/1.4 Roboto,
+    Arial,
+    sans-serif;
+}
+
+dialog.dark {
+  --text: #f1f1f1;
+  --muted: #aaa;
+  --surface: #282828;
+  --hover: #3f3f3f;
+  --accent: #3ea6ff;
+  --on-accent: #0f0f0f;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.video,
+.status,
+.count {
+  color: var(--muted);
+}
+
+.video {
+  margin: 0 0 12px;
+}
+
+.status {
+  min-height: 1.4em;
+  margin: 12px 0 0;
+}
+
+ul {
+  max-height: 45vh;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+button,
+input {
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button {
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--hover);
+}
+
+li button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+
+.title {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.suggested {
+  background: var(--hover);
+}
+
+.badge,
+.primary,
+.primary:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.badge {
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+
+form {
+  display: flex;
+  gap: 8px;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--muted);
+}
+
+.close {
+  float: right;
+  padding: 4px 8px;
+}

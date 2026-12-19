@@ -1,33 +1,20 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
-
 node_modules
 dist
-dist-ssr
-*.local
+.test-dist
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-
-# Environment variables
+# Secrets
 .env
-.env.production
 .env.*
 
-youtube-smart-playlist-extension.md
+# Logs, editors, OS
+*.log
+.vscode/*
+.idea
+.DS_Store
 
+# Local planning notes
+youtube-smart-playlist-extension.md
 notes.txt
+
+# Personal files that must not be published
+local
