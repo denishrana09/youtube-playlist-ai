@@ -3,13 +3,12 @@ import type { Playlist, Suggestion, Video } from '../messages.ts';
 
 const API_URL = 'https://openrouter.ai/api/v1/chat/completions';
 /**
- * Tried in this order: OpenRouter moves on when one is busy or down. Keep every entry free, as
- * OpenRouter charges for whichever model answers. `npm run test:live` checks they still exist.
+ * Tried in this order: OpenRouter moves on when one is busy or down. It accepts 3 at most. Keep
+ * every entry free, as OpenRouter charges for whichever model answers. `npm run test:live` checks they still exist.
  */
 export const MODELS = [
   'prime-intellect/intellect-4:free',
   'z-ai/glm-5.3:free',
-  'nvidia/nemotron-3.5-super-vl:free',
   'openrouter/free', // Any free model that can answer in the format below.
 ];
 /** Chrome stops a background worker whose request takes 30 seconds. */

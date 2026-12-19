@@ -181,3 +181,12 @@ test('the settings page shows the account, and saves the key on this device only
   ]);
   assert.deepEqual(stored, [{ openRouterKey: 'sk-or-new' }, {}]);
 });
+
+// Keep this test last: it disconnects the background worker that the other tests use.
+test('a page left open while the extension was reloaded asks for a page reload', async () => {
+  const disconnected = browser.worker.waitForEvent('close');
+  await browser.worker.evaluate(() => chrome.runtime.reload()).catch(() => {});
+  await disconnected;
+  await openFromWatchPage();
+  await dialog().getByText('The extension was updated. Please reload this page.').waitFor();
+});

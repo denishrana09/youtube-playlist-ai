@@ -52,6 +52,7 @@ test('only free models are asked, so a suggestion can never cost money', async (
   const request = JSON.parse(sent[0]!.body);
   assert.deepEqual(request.models, MODELS);
   assert.equal(request.model, undefined);
+  assert.ok(MODELS.length <= 3, 'OpenRouter rejects more than 3 models');
   assert.ok(MODELS.every((model) => model.endsWith(':free') || model === 'openrouter/free'));
 });
 

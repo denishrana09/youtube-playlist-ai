@@ -51,6 +51,8 @@ export async function send<A extends ActionName>(
   action: A,
   input: Actions[A]['input']
 ): Promise<Actions[A]['output']> {
+  // After the extension is reloaded, pages that were already open lose their connection to it.
+  if (!chrome.runtime?.id) throw new Error('The extension was updated. Please reload this page.');
   const response: Response<Actions[A]['output']> = await chrome.runtime.sendMessage({
     action,
     ...input,
